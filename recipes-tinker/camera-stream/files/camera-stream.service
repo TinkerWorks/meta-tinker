@@ -12,24 +12,29 @@ After=network.target
 # 1920x1080 is a crop of the sensor rather than its full field of view, which
 # suits a narrow hallway; 1296x972 would trade pixels for coverage.
 #
-# NOT PRODUCTION READY on a Pi Zero W. The camera alone is fine - 1080p to
-# /dev/null ran for five minutes untroubled - and sustained SD writes alone are
-# fine too (dd sustained 3.25 MB/s, four times this stream's rate). But running
-# the camera together with any DMA-heavy peripheral hard-resets the board:
-# writing capture to the SD card died in ~5s, streaming over the USB ethernet
-# reset it mid-test. It is not load (under 2.0), not heat (49C), not
-# undervoltage (the rpi_volt monitor never flagged), and not the systemd
-# watchdog (unchanged at 60s). The short TCP dropouts seen before the resets are
-# likely the same fault. Suspect bus contention or a supply that cannot carry
-# camera plus peripheral - this board runs off a PoE splitter with a USB NIC.
+# 1296x972 at 8fps is the measured ceiling on a Pi Zero W. 5 and 8fps both
+# streamed 300s with every frame delivered; 10 and 15fps reset the board, as did
+# 1920x1080 at every rate tried including 2fps. This matches published Pi Zero
+# results (~6fps at this resolution, with drops), so the framerate ceiling is the
+# board, not this configuration - but the resets are not normal and are almost
+# certainly power. Camera alone runs indefinitely; it only resets when a
+# peripheral is also active, severity tracking the camera's peak draw rather than
+# average throughput. These boards run off a Waveshare PoE HAT whose isolated
+# 5V/2.5A SMPS sits at the top of the 802.3af budget; steady draw is only ~0.7A,
+# so the suspect is the load step when the pipeline starts, not capacity. Test
+# with a bench 5.2V supply, or add bulk capacitance on the 5V rail, before
+# raising the framerate.
+#
+# Do not add file output. Writing capture to the SD card while the camera runs
+# resets the board within seconds; streaming to a socket is what this survives.
 ExecStart=/usr/bin/rpicam-vid \
     --timeout 0 \
     --nopreview \
     --inline \
     --codec h264 \
-    --width 1920 --height 1080 \
-    --framerate 15 \
-    --bitrate 6000000 \
+    --width 1296 --height 972 \
+    --framerate 8 \
+    --bitrate 3000000 \
     --listen --output tcp://0.0.0.0:8888
 Restart=always
 RestartSec=5
