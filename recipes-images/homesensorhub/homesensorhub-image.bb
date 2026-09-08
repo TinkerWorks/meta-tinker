@@ -17,3 +17,7 @@ IMAGE_INSTALL:append = " screen "
 IMAGE_INSTALL:append = " tmux "
 
 IMAGE_INSTALL:append = " pulseaudio pulseaudio-server pulseaudio-misc pulseaudio-module-alsa-card pulseaudio-module-alsa-source pulseaudio-module-alsa-sink pulseaudio-module-cli "
+
+# Camera streaming. camera-stream.service is conditioned on /dev/video0, so on
+# the sensors without a camera fitted this is installed but never runs.
+IMAGE_INSTALL:append = " camera-stream "

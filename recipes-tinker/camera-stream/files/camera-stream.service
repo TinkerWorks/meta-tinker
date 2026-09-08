@@ -1,0 +1,29 @@
+[Unit]
+Description=CSI camera H.264 stream
+# One image serves every sensor, but only some have a camera fitted. With the
+# libcamera stack a detected CSI sensor shows up as /dev/video0, so this unit
+# stays inert on the devices without one instead of restart-looping forever.
+ConditionPathExists=/dev/video0
+After=network.target
+
+[Service]
+# rpicam-vid encodes in the bcm2835 hardware block, so the CPU only moves
+# packets - this box is a single core armv6 and cannot software-encode.
+# 1920x1080 is a crop of the sensor rather than the full field of view, which
+# suits a narrow hallway; 1296x972 would trade pixels for coverage.
+# --listen makes it wait for a TCP client and exit when the client goes away,
+# hence Restart=always: the next connection restarts it.
+ExecStart=/usr/bin/rpicam-vid \
+    --timeout 0 \
+    --nopreview \
+    --inline \
+    --codec h264 \
+    --width 1920 --height 1080 \
+    --framerate 15 \
+    --bitrate 6000000 \
+    --listen --output tcp://0.0.0.0:8888
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
