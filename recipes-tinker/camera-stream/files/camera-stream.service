@@ -25,6 +25,10 @@ After=network.target
 # with a bench 5.2V supply, or add bulk capacitance on the 5V rail, before
 # raising the framerate.
 #
+# --intra 8 gives one keyframe per second at 8fps. The default is every 60
+# frames, which at this rate is 7.5s before a newly connected client can start
+# decoding, and as long again to recover from a glitch.
+#
 # Do not add file output. Writing capture to the SD card while the camera runs
 # resets the board within seconds; streaming to a socket is what this survives.
 ExecStart=/usr/bin/rpicam-vid \
@@ -34,6 +38,7 @@ ExecStart=/usr/bin/rpicam-vid \
     --codec h264 \
     --width 1296 --height 972 \
     --framerate 8 \
+    --intra 8 \
     --bitrate 3000000 \
     --listen --output tcp://0.0.0.0:8888
 Restart=always
