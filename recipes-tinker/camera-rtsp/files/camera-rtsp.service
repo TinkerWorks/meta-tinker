@@ -11,8 +11,10 @@ After=network.target
 # lets Home Assistant complete its setup flow.
 #
 # Encoding is done by the bcm2835 block via v4l2h264enc; this board cannot
-# software-encode. 1296x972 at 8fps is the measured ceiling - see
-# camera-stream.service for the numbers and the unresolved reset fault.
+# software-encode. 1280x960 at 8fps is what the 5V rail survives: the picture is
+# clean at 1080p too, but streaming it resets the board in about 100 seconds
+# against several minutes at 1280x960. That reset fault is a power problem on the
+# PoE HAT, not a pipeline one - see camera-stream.service for the measurements.
 ExecStart=/usr/bin/camera-rtsp
 Restart=always
 RestartSec=5
