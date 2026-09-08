@@ -24,9 +24,16 @@ int main(int argc, char *argv[])
          * not-negotiated, the encoder simply never receives a frame, nothing
          * reaches pay0, and DESCRIBE dies on the 20s preroll timeout inside
          * gst_rtsp_media_get_status(). That timeout is hardcoded, so the 503 it
-         * produces looks like a slow camera and is nothing of the sort. */
+         * produces looks like a slow camera and is nothing of the sort.
+         *
+         * The resolution is not free either. libcamera pads each line out to a
+         * 32-byte stride while v4l2h264enc reads width bytes, so any width that
+         * is not a multiple of 32 shears the picture progressively down the
+         * frame - 1296 pads to 1312 and every row slips 16 bytes. Height wants
+         * a multiple of 16 for the same reason. 1280x960 keeps the sensor's 4:3
+         * and needs no padding. */
         "( libcamerasrc"
-        " ! video/x-raw,format=I420,width=1296,height=972,framerate=8/1"
+        " ! video/x-raw,format=I420,width=1280,height=960,framerate=8/1"
         ",interlace-mode=progressive"
         " ! v4l2h264enc extra-controls=controls,video_bitrate=3000000"
         " ! video/x-h264,level=(string)4"
