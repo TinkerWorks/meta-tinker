@@ -1,10 +1,19 @@
 [Unit]
 Description=Tinker Sensors
 After=NetworkManager-wait-online.service
+# State lives in /root/.esphome, and /root is a bind mount of /home/root. Do not
+# start before that filesystem is up, or the daemon aborts trying to create
+# directories on the read-only rootfs underneath.
+RequiresMountsFor=/root
+# Default is 5 starts in 10s. With RestartSec below that budget still burns in
+# seconds if the daemon aborts immediately, and systemd then gives up for good -
+# a sensor in a hallway silently dead until someone notices. Retry indefinitely.
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/bin/tinkersensors
 Restart=always
+RestartSec=5
 User=root
 Group=root
 
