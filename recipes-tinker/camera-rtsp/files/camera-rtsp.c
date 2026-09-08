@@ -29,13 +29,18 @@ int main(int argc, char *argv[])
          * The resolution is not free either. libcamera pads each line out to a
          * 32-byte stride while v4l2h264enc reads width bytes, so any width that
          * is not a multiple of 32 shears the picture progressively down the
-         * frame - 1296 pads to 1312 and every row slips 16 bytes. Height wants
-         * a multiple of 16 for the same reason. 1280x960 keeps the sensor's 4:3
-         * and needs no padding. */
+         * frame - 1296 pads to 1312 and every row slips 16 bytes. 1920 is a
+         * multiple of 32 and needs no padding; 1080 is not a multiple of 16 but
+         * measures clean, so only the width stride matters here.
+         *
+         * 1080p is above what the 5V rail sustains. It streams a clean picture
+         * and then resets the board - about 100 seconds at 8fps, sooner at 10.
+         * 1280x960 at 8fps is the setting that survives; this is set higher
+         * deliberately, for testing, until the PoE HAT supply is fixed. */
         "( libcamerasrc"
-        " ! video/x-raw,format=I420,width=1280,height=960,framerate=8/1"
+        " ! video/x-raw,format=I420,width=1920,height=1080,framerate=10/1"
         ",interlace-mode=progressive"
-        " ! v4l2h264enc extra-controls=controls,video_bitrate=3000000"
+        " ! v4l2h264enc extra-controls=controls,video_bitrate=4000000"
         " ! video/x-h264,level=(string)4"
         " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )";
     const gchar *service = "8554";
