@@ -11,19 +11,16 @@ SRC_URI = "file://camera-rtsp.c \
 
 DEPENDS = "gstreamer1.0 gstreamer1.0-plugins-base gstreamer1.0-rtsp-server"
 
-# Only the elements this pipeline uses. The gstreamer1.0-plugins-good and
-# -bad meta packages pull in all ~167 subpackages - vulkan, decklink, DVB,
-# festival - which have no business on a sensor node.
-#   libcamerasrc    -> libcamera-gst
-#   v4l2h264enc     -> plugins-good-video4linux2
-#   rtph264pay      -> plugins-good-rtp
-#   h264parse       -> plugins-bad-videoparsersbad
-#   format matching -> plugins-base-videoconvertscale
+# The plugins-good and plugins-bad meta packages rather than hand-picked
+# subpackages. Picking individually looked tidy and cost 16MB less, but it also
+# shipped an image whose every DESCRIBE failed with 503: gst-rtsp-server needs
+# rtpbin and udpsrc/udpsink internally, neither of which appears in the pipeline
+# string, so neither was obvious. The rootfs slot is 1.5G and barely a third
+# used - the space is not worth the breakage.
 RDEPENDS:${PN} = "libcamera-gst \
-                  gstreamer1.0-plugins-good-video4linux2 \
-                  gstreamer1.0-plugins-good-rtp \
-                  gstreamer1.0-plugins-bad-videoparsersbad \
-                  gstreamer1.0-plugins-base-videoconvertscale"
+                  gstreamer1.0-plugins-base \
+                  gstreamer1.0-plugins-good \
+                  gstreamer1.0-plugins-bad"
 
 inherit systemd pkgconfig
 
