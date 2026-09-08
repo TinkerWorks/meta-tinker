@@ -13,8 +13,23 @@
 int main(int argc, char *argv[])
 {
     const gchar *pipeline =
-        "( libcamerasrc ! video/x-raw,width=1296,height=972,framerate=8/1"
-        " ! v4l2h264enc extra-controls=\"controls,video_bitrate=3000000\""
+        /* No quotes around the caps structures: gst_parse_launch takes them
+         * bare. Quoting them the way a shell command line does makes the parse
+         * fail, the factory produce no media, and every DESCRIBE answer 503.
+         *
+         * interlace-mode is not optional. v4l2h264enc advertises
+         * interlace-mode=progressive on its sink pad; libcamerasrc never sets
+         * the field, so without it here the offer is not a subset of what the
+         * encoder accepts and accept-caps fails - silently. No error, no
+         * not-negotiated, the encoder simply never receives a frame, nothing
+         * reaches pay0, and DESCRIBE dies on the 20s preroll timeout inside
+         * gst_rtsp_media_get_status(). That timeout is hardcoded, so the 503 it
+         * produces looks like a slow camera and is nothing of the sort. */
+        "( libcamerasrc"
+        " ! video/x-raw,format=I420,width=1296,height=972,framerate=8/1"
+        ",interlace-mode=progressive"
+        " ! v4l2h264enc extra-controls=controls,video_bitrate=3000000"
+        " ! video/x-h264,level=(string)4"
         " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )";
     const gchar *service = "8554";
     const gchar *mount = "/cam";
