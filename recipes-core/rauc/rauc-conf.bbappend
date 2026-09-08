@@ -2,7 +2,6 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 SRC_URI:append := " \
     file://system.conf \
     file://rpi_autoboot \
-    file://rauc-grow-data-partition.service \
 "
 
 RDEPENDS:${PN}:append = " bash "

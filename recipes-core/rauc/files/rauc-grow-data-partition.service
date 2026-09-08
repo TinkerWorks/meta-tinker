@@ -6,7 +6,15 @@ Before=home.mount
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/parted --script /dev/mmcblk0 resizepart 4 100%
+# Partition 4 is the extended container. parted refuses to touch it while the
+# logical partitions inside are mounted - / is always one of them - so this
+# line can never succeed on a running system, and systemd aborts a oneshot at
+# the first failed ExecStart. That is why partition 8 was never grown. "-"
+# makes the failure non-fatal so the line below actually runs; on these boards
+# the container already spans the card, so nothing is lost.
+ExecStart=-/usr/sbin/parted --script /dev/mmcblk0 resizepart 4 100%
+# Partition 8 is /home, the last partition. Before=home.mount is what makes
+# this work: parted needs it unmounted. x-systemd.growfs then grows the ext4.
 ExecStart=/usr/sbin/parted --script /dev/mmcblk0 resizepart 8 100%
 
 [Install]
