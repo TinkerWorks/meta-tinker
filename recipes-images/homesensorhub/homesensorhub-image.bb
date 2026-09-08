@@ -20,4 +20,7 @@ IMAGE_INSTALL:append = " pulseaudio pulseaudio-server pulseaudio-misc pulseaudio
 
 # Camera streaming. camera-stream.service is conditioned on /dev/video0, so on
 # the sensors without a camera fitted this is installed but never runs.
-IMAGE_INSTALL:append = " camera-stream "
+# camera-rtsp replaces camera-stream: gst-rtsp-server shares one pipeline
+# across clients, where rpicam-vid --listen serves one and stalls the next.
+# Both are conditioned on /dev/video0, so they are inert without a camera.
+IMAGE_INSTALL:append = " camera-rtsp "

@@ -1,0 +1,21 @@
+[Unit]
+Description=CSI camera RTSP server
+# One image serves every sensor; only some have a camera fitted. A detected CSI
+# sensor shows up as /dev/video0, so this stays inert on the rest.
+ConditionPathExists=/dev/video0
+After=network.target
+
+[Service]
+# The pipeline is shared, so the camera opens once however many clients attach -
+# unlike rpicam-vid --listen, which serves one and stalls the next. That is what
+# lets Home Assistant complete its setup flow.
+#
+# Encoding is done by the bcm2835 block via v4l2h264enc; this board cannot
+# software-encode. 1296x972 at 8fps is the measured ceiling - see
+# camera-stream.service for the numbers and the unresolved reset fault.
+ExecStart=/usr/bin/camera-rtsp
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
