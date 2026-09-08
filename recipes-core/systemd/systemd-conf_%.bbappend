@@ -1,7 +1,12 @@
 
 do_install:append() {
+    # 10s was too tight once these boards started doing media work: a 1080p
+    # capture, or a full-resolution still, starves userspace for longer than
+    # that on a single core and the hardware watchdog hard-resets the board.
+    # 60s still catches a genuinely hung system without turning a busy one
+    # into a reboot loop.
     echo "[Manager]"              >> ${D}${systemd_unitdir}/system.conf.d/watchdog.conf
-    echo "RuntimeWatchdogSec=10"  >> ${D}${systemd_unitdir}/system.conf.d/watchdog.conf
+    echo "RuntimeWatchdogSec=60"  >> ${D}${systemd_unitdir}/system.conf.d/watchdog.conf
     echo "RebootWatchdogSec=3min" >> ${D}${systemd_unitdir}/system.conf.d/watchdog.conf
 
     # /etc/hostname is a symlink into /data (per-device name, one shared image),
