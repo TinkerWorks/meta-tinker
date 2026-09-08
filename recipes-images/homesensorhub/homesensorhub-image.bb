@@ -24,3 +24,16 @@ IMAGE_INSTALL:append = " pulseaudio pulseaudio-server pulseaudio-misc pulseaudio
 # across clients, where rpicam-vid --listen serves one and stalls the next.
 # Both are conditioned on /dev/video0, so they are inert without a camera.
 IMAGE_INSTALL:append = " camera-rtsp "
+
+# Reads core voltage, clocks and the throttle word straight from the VideoCore
+# firmware. Needed because sensors-hallway resets silently under camera load
+# while every in-kernel indicator stays clear, so the firmware's own view is the
+# only one left. vcgencmd would do the same job but only comes with the whole
+# userland GL stack, which collides with Mesa under vc4-kms-v3d.
+IMAGE_INSTALL:append = " rpi-vcio "
+
+# Full-resolution stills, which the RTSP stream cannot carry: RTP/JPEG caps at
+# 2040x2040 and the sensor is larger, and libcamerasrc holds the camera at one
+# resolution anyway. Serves 2560x1920 over HTTP on :8080, stopping camera-rtsp
+# for the few seconds a capture takes.
+IMAGE_INSTALL:append = " camera-still "

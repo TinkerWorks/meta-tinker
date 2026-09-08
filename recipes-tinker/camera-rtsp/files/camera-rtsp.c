@@ -27,15 +27,24 @@ int main(int argc, char *argv[])
          * produces looks like a slow camera and is nothing of the sort.
          *
          * The resolution is not free either. libcamera pads each line out to a
-         * 32-byte stride while v4l2h264enc reads width bytes, so any width that
-         * is not a multiple of 32 shears the picture progressively down the
-         * frame - 1296 pads to 1312 and every row slips 16 bytes. Height wants
-         * a multiple of 16 for the same reason. 1280x960 keeps the sensor's 4:3
-         * and needs no padding. */
+         * 64-byte stride while v4l2h264enc reads width bytes, so any width that
+         * is not a multiple of 64 shears the picture progressively down the
+         * frame. 1296 and 2592 both fail this way; 1920 divides exactly. Height
+         * does not matter - 1080 is not a multiple of 16 and measures clean.
+         *
+         * 10fps is the sensor's real ceiling at 1080p on this board, not a
+         * choice: asking for 30 negotiates 30 and still delivers 10.0 (280
+         * frames in 27.99s, measured). Requesting the honest rate matters
+         * because h264_i_frame_period counts frames - at a claimed 30 the GOP
+         * would be a keyframe every 3 real seconds, and Frigate needs one per
+         * second for its recording segments and detection.
+         *
+         * 1080p only became usable at all once over_voltage=4 stopped the SoC
+         * resetting when the ISP and encoder spin up - see poky-tinker.conf. */
         "( libcamerasrc"
-        " ! video/x-raw,format=I420,width=1280,height=960,framerate=8/1"
+        " ! video/x-raw,format=I420,width=1920,height=1080,framerate=10/1"
         ",interlace-mode=progressive"
-        " ! v4l2h264enc extra-controls=controls,video_bitrate=3000000"
+        " ! v4l2h264enc extra-controls=controls,video_bitrate=4000000,h264_i_frame_period=10"
         " ! video/x-h264,level=(string)4"
         " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )";
     const gchar *service = "8554";
