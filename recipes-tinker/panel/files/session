@@ -1,23 +1,10 @@
 #!/bin/sh
+#
+# X (xserver-nodm) runs as root. Chromium runs unprivileged from panel.service,
+# so grant just the panel user access to this display; without it chromium has
+# no way to authenticate and exits immediately.
+xhost +si:localuser:panel
 
-CMD="chromium \
-   https://homeassistant.tinker.haus \
-   --start-fullscreen \
-   --kiosk --noerrdialogs \
-   --disable-translate \
-   --no-first-run \
-   --fast \
-   --fast-start \
-   --disable-infobars \
-   --disable-features=TranslateUI \
-   --enable-features=OverlayScrollbar \
-   --disk-cache-dir=/tmp/chromium-cache \
-   --password-store=basic"
-
-pkill chromium
-rm -rf /home/panel/.config/chromium/Singleton*
-
-su -l -c "${CMD}" panel &
-
-# We need to also launch a WM, or Chromium will be unhappy.
+# Chromium is no longer started here: it is panel.service, so systemd restarts
+# it if it dies instead of leaving a window manager with nothing in it.
 exec matchbox-window-manager

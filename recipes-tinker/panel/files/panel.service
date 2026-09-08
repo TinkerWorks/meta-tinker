@@ -1,0 +1,28 @@
+[Unit]
+Description=ControlCenter kiosk browser
+After=xserver-nodm.service
+Requires=xserver-nodm.service
+
+[Service]
+User=panel
+Environment=DISPLAY=:0
+# A hard kill leaves this behind and chromium then refuses to start.
+ExecStartPre=/bin/sh -c 'rm -rf /home/panel/.config/chromium/Singleton*'
+ExecStart=/usr/bin/dbus-run-session -- /usr/bin/chromium \
+    https://homeassistant.tinker.haus \
+    --start-fullscreen \
+    --kiosk --noerrdialogs \
+    --disable-translate \
+    --no-first-run \
+    --fast \
+    --fast-start \
+    --disable-infobars \
+    --disable-features=TranslateUI \
+    --enable-features=OverlayScrollbar \
+    --disk-cache-dir=/tmp/chromium-cache \
+    --password-store=basic
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target
