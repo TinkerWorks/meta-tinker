@@ -7,50 +7,61 @@
  * its setup flow. A shared factory runs the pipeline once and fans it out, so
  * the camera is opened once no matter how many viewers attach.
  */
+#include <stdlib.h>
+#include <string.h>
+
 #include <gst/gst.h>
 #include <gst/rtsp-server/rtsp-server.h>
 
+/* getenv with a fallback, so every setting has a documented default. */
+static const gchar *getenv_default(const gchar *name, const gchar *fallback)
+{
+    const gchar *v = g_getenv(name);
+    return (v && *v) ? v : fallback;
+}
+
 int main(int argc, char *argv[])
 {
-    const gchar *pipeline =
-        /* No quotes around the caps structures: gst_parse_launch takes them
-         * bare. Quoting them the way a shell command line does makes the parse
-         * fail, the factory produce no media, and every DESCRIBE answer 503.
-         *
-         * interlace-mode is not optional. v4l2h264enc advertises
-         * interlace-mode=progressive on its sink pad; libcamerasrc never sets
-         * the field, so without it here the offer is not a subset of what the
-         * encoder accepts and accept-caps fails - silently. No error, no
-         * not-negotiated, the encoder simply never receives a frame, nothing
-         * reaches pay0, and DESCRIBE dies on the 20s preroll timeout inside
-         * gst_rtsp_media_get_status(). That timeout is hardcoded, so the 503 it
-         * produces looks like a slow camera and is nothing of the sort.
-         *
-         * The resolution is not free either. libcamera pads each line out to a
-         * 64-byte stride while v4l2h264enc reads width bytes, so any width that
-         * is not a multiple of 64 shears the picture progressively down the
-         * frame. 1296 and 2592 both fail this way; 1920 divides exactly. Height
-         * does not matter - 1080 is not a multiple of 16 and measures clean.
-         *
-         * 10fps is the sensor's real ceiling at 1080p on this board, not a
-         * choice: asking for 30 negotiates 30 and still delivers 10.0 (280
-         * frames in 27.99s, measured). Requesting the honest rate matters
-         * because h264_i_frame_period counts frames - at a claimed 30 the GOP
-         * would be a keyframe every 3 real seconds, and Frigate needs one per
-         * second for its recording segments and detection.
-         *
-         * 1080p only became usable at all once over_voltage=4 stopped the SoC
-         * resetting when the ISP and encoder spin up - see poky-tinker.conf. */
-        "( libcamerasrc"
-        " ! video/x-raw,format=I420,width=1920,height=1080,framerate=10/1"
-        ",interlace-mode=progressive"
-        " ! v4l2h264enc extra-controls=controls,video_bitrate=4000000,h264_i_frame_period=10"
-        " ! video/x-h264,level=(string)4"
-        " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )";
-    const gchar *service = "8554";
-    const gchar *mount = "/cam";
+    /* Per-device settings live in /data/camera-rtsp.conf, which is the RAUC
+     * data partition - it survives an OTA and a rollback, so a device with a
+     * different lens or a slower link keeps its own resolution without needing
+     * its own image. The unit pulls that file in as an EnvironmentFile; missing
+     * file just means these defaults. */
+    const gchar *width   = getenv_default("CAMERA_WIDTH", "1920");
+    const gchar *height  = getenv_default("CAMERA_HEIGHT", "1440");
+    const gchar *fps     = getenv_default("CAMERA_FRAMERATE", "10");
+    const gchar *bitrate = getenv_default("CAMERA_BITRATE", "5000000");
+    const gchar *level   = getenv_default("CAMERA_H264_LEVEL", "5.1");
+    const gchar *service = getenv_default("CAMERA_PORT", "8554");
+    const gchar *mount   = getenv_default("CAMERA_MOUNT", "/cam");
 
-    if (argc > 1) pipeline = argv[1];
+    /* libcamera pads each line to a 64-byte stride while the encoder reads
+     * width bytes, so a width that is not a multiple of 64 shears the picture
+     * progressively down the frame. Refuse rather than serve diagonal garbage:
+     * it is a silent failure otherwise, and an easy one to mistake for a broken
+     * camera. */
+    long w = strtol(width, NULL, 10);
+    if (w <= 0 || w % 64) {
+        g_printerr("CAMERA_WIDTH=%s must be a positive multiple of 64 "
+                   "(libcamera pads to a 64-byte stride; anything else shears)\n",
+                   width);
+        return 1;
+    }
+
+    /* h264_i_frame_period counts frames, so tying it to the frame rate gives a
+     * keyframe every second whatever the rate - which is what Frigate needs for
+     * its recording segments. */
+    gchar *pipeline = g_strdup_printf(
+        "( libcamerasrc"
+        " ! video/x-raw,format=I420,width=%s,height=%s,framerate=%s/1"
+        ",interlace-mode=progressive"
+        " ! v4l2h264enc extra-controls=controls,video_bitrate=%s"
+        ",h264_i_frame_period=%s"
+        " ! video/x-h264,level=(string)%s"
+        " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )",
+        width, height, fps, bitrate, fps, level);
+
+    if (argc > 1) pipeline = (gchar *) argv[1];
     if (argc > 2) service  = argv[2];
     if (argc > 3) mount    = argv[3];
 
@@ -73,7 +84,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    g_print("serving rtsp://0.0.0.0:%s%s\n", service, mount);
+    g_print("serving rtsp://0.0.0.0:%s%s  (%sx%s @ %sfps, %s bps)\n",
+            service, mount, width, height, fps, bitrate);
     g_main_loop_run(loop);
     return 0;
 }

@@ -15,6 +15,17 @@ After=network.target
 # clean at 1080p too, but streaming it resets the board in about 100 seconds
 # against several minutes at 1280x960. That reset fault is a power problem on the
 # PoE HAT, not a pipeline one - see camera-stream.service for the measurements.
+# Per-device overrides live on the RAUC data partition, so they survive an OTA
+# and a rollback: a device with a different lens or a slower link keeps its own
+# resolution without needing its own image. The leading - makes it optional.
+#   CAMERA_WIDTH=1920      must be a multiple of 64 (libcamera stride)
+#   CAMERA_HEIGHT=1440
+#   CAMERA_FRAMERATE=10    also sets the keyframe interval to 1/second
+#   CAMERA_BITRATE=5000000
+#   CAMERA_H264_LEVEL=5.1  4 is not enough above 8192 macroblocks
+#   CAMERA_PORT=8554
+#   CAMERA_MOUNT=/cam
+EnvironmentFile=-/data/camera-rtsp.conf
 ExecStart=/usr/bin/camera-rtsp
 Restart=always
 RestartSec=5
