@@ -20,3 +20,8 @@ SRC_URI += " file://hook.sh"
 RAUC_BUNDLE_HOOKS[file] = "hook.sh"
 
 RAUC_BUNDLE_FORMAT = 'verity'
+
+# `rauc status` prints each slot's bundle version, so make it the meta-tinker
+# commit rather than the recipe's static "1.0" - that is the question a board
+# has to answer after an OTA. A tree with uncommitted changes is marked dirty.
+RAUC_BUNDLE_VERSION = "${@oe.buildcfg.get_metadata_git_revision(d.getVar('THISDIR'))[:12]}${@'-dirty' if oe.buildcfg.is_layer_modified(d.getVar('THISDIR')) else ''}"
