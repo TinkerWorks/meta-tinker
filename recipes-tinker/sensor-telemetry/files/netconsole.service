@@ -1,0 +1,15 @@
+[Unit]
+Description=Kernel log over UDP to shallowthought (netconsole)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/netconsole-up
+# The gateway MAC is not always in the ARP table on the first try after boot.
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=Vitals heartbeat into the kernel log (for netconsole)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/kmsg-heartbeat

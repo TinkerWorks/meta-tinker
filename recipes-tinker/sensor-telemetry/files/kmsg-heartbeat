@@ -1,0 +1,11 @@
+#!/bin/sh
+# One vitals line into the kernel log every interval. It rides the netconsole
+# stream to shallowthought, where its arrival time is the liveness signal and
+# its fields become metrics. The host is in the line because source IPs here
+# change with every DHCP lease.
+read -r up _ < /proc/uptime
+read -r t < /sys/class/thermal/thermal_zone0/temp
+read -r l1 _ < /proc/loadavg
+v=$(rpi-vcio 2>/dev/null | sed -n 's/^core_volt=\([0-9]*\) uV.*/\1/p')
+thr=$(rpi-vcio 2>/dev/null | sed -n 's/^throttled=//p')
+echo "<6>heartbeat host=$(hostname) up=${up}s temp=$((t/1000))C load=$l1 core_uV=${v:-0} throttled=${thr:-0x0}" > /dev/kmsg

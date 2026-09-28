@@ -1,0 +1,16 @@
+#!/bin/sh
+# Stream the kernel log over UDP to shallowthought's netconsole receiver.
+# Every printk leaves the board the instant it is emitted, so a reset that
+# never reaches the SD card still gets its last words out. Source IP and
+# gateway MAC are read at run time: these boards change DHCP lease often, and
+# the receiver is off-subnet so frames go to the gateway.
+TARGET=10.64.42.42
+DEV=$(ip route | awk '/^default/{print $5; exit}')
+GW=$(ip route | awk '/^default/{print $3; exit}')
+SRC=$(ip -4 addr show "$DEV" 2>/dev/null | grep -o "inet [0-9.]*" | cut -d" " -f2)
+[ -n "$SRC" ] && [ -n "$GW" ] && [ -n "$DEV" ] || exit 1
+ping -c1 -W2 "$GW" >/dev/null 2>&1
+GWMAC=$(awk -v gw="$GW" '$1==gw {print $4}' /proc/net/arp | head -n1)
+[ -n "$GWMAC" ] && [ "$GWMAC" != "00:00:00:00:00:00" ] || exit 1
+rmmod netconsole 2>/dev/null
+exec modprobe netconsole "netconsole=6665@$SRC/$DEV,6666@$TARGET/$GWMAC"

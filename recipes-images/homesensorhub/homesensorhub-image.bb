@@ -37,3 +37,8 @@ IMAGE_INSTALL:append = " rpi-vcio "
 # resolution anyway. Serves 2560x1920 over HTTP on :8080, stopping camera-rtsp
 # for the few seconds a capture takes.
 IMAGE_INSTALL:append = " camera-still "
+
+# Kernel log over UDP to shallowthought, a 30s vitals heartbeat riding it, and
+# a persistent journal on /home. The sensors reset and used to leave nothing
+# behind; this is what turns the next reset into evidence.
+IMAGE_INSTALL:append = " sensor-telemetry "

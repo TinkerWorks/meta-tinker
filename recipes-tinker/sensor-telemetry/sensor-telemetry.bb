@@ -1,0 +1,51 @@
+SUMMARY = "Kernel log over the network, a vitals heartbeat, and a persistent journal"
+DESCRIPTION = "\
+The sensors reset and leave nothing behind: the journal is volatile and a \
+hard reset never reaches the SD card. This ships three things so the next \
+reset is evidence rather than a mystery. netconsole streams every printk over \
+UDP to shallowthought the instant it is emitted. A timer writes a vitals line \
+(uptime, temperature, load, core voltage, throttle word, hostname) into the \
+kernel log every 30s, which rides that stream and becomes the liveness signal \
+and the metrics on the receiving end. And the journal is made persistent on \
+/home, where /var/log is tmpfs."
+LICENSE = "MIT"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+
+SRC_URI = "file://netconsole-up \
+           file://netconsole.service \
+           file://kmsg-heartbeat \
+           file://kmsg-heartbeat.service \
+           file://kmsg-heartbeat.timer \
+           file://journald-persistent.conf \
+           file://journal-on-home.conf"
+
+S = "${WORKDIR}/sources"
+UNPACKDIR = "${S}"
+
+RDEPENDS:${PN} = "rpi-vcio kmod"
+
+inherit systemd
+
+SYSTEMD_SERVICE:${PN} = "netconsole.service kmsg-heartbeat.timer"
+SYSTEMD_AUTO_ENABLE = "enable"
+
+do_install() {
+    install -d ${D}${sbindir}
+    install -m 0755 ${UNPACKDIR}/netconsole-up ${D}${sbindir}/
+    install -m 0755 ${UNPACKDIR}/kmsg-heartbeat ${D}${sbindir}/
+    install -d ${D}${systemd_system_unitdir}
+    install -m 0644 ${UNPACKDIR}/netconsole.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/kmsg-heartbeat.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/kmsg-heartbeat.timer ${D}${systemd_system_unitdir}/
+    install -d ${D}${systemd_unitdir}/journald.conf.d
+    install -m 0644 ${UNPACKDIR}/journald-persistent.conf ${D}${systemd_unitdir}/journald.conf.d/
+    install -d ${D}${nonarch_libdir}/tmpfiles.d
+    install -m 0644 ${UNPACKDIR}/journal-on-home.conf ${D}${nonarch_libdir}/tmpfiles.d/
+}
+
+# The heartbeat service is fired by its timer and has no [Install] section, so
+# it is packaged here rather than listed in SYSTEMD_SERVICE, which would try to
+# enable it.
+FILES:${PN} += "${systemd_system_unitdir}/kmsg-heartbeat.service \
+                ${systemd_unitdir}/journald.conf.d/journald-persistent.conf \
+                ${nonarch_libdir}/tmpfiles.d/journal-on-home.conf"
