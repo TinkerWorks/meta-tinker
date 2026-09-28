@@ -50,12 +50,21 @@ int main(int argc, char *argv[])
 
     /* h264_i_frame_period counts frames, so tying it to the frame rate gives a
      * keyframe every second whatever the rate - which is what Frigate needs for
-     * its recording segments. */
+     * its recording segments.
+     *
+     * YUY2 + dmabuf-import is the zero-copy path. The encoder can import a
+     * libcamera dmabuf only when the frame is a single plane; I420/NV12 are
+     * multi-plane and fail with "Got 3 dmabuf", which forces a frame copy on
+     * the CPU side for each frame (~41 MB/s at 1920x1440@10). Measured on
+     * sensors-hallway with one client: 73% CPU with the I420 copy, 24% with
+     * this. capture-io-mode=mmap keeps the encoded side on plain mmap so only
+     * the raw input is imported. */
     gchar *pipeline = g_strdup_printf(
         "( libcamerasrc"
-        " ! video/x-raw,format=I420,width=%s,height=%s,framerate=%s/1"
+        " ! video/x-raw,format=YUY2,width=%s,height=%s,framerate=%s/1"
         ",interlace-mode=progressive"
-        " ! v4l2h264enc extra-controls=controls,video_bitrate=%s"
+        " ! v4l2h264enc output-io-mode=dmabuf-import capture-io-mode=mmap"
+        " extra-controls=controls,video_bitrate=%s"
         ",h264_i_frame_period=%s"
         " ! video/x-h264,level=(string)%s"
         " ! h264parse config-interval=1 ! rtph264pay name=pay0 pt=96 )",
