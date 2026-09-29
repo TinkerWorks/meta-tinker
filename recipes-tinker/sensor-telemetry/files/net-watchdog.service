@@ -1,0 +1,6 @@
+[Unit]
+Description=Reboot when the gateway stays unreachable
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/net-watchdog

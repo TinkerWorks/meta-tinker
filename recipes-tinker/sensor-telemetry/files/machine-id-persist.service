@@ -1,0 +1,12 @@
+[Unit]
+Description=Commit the transient machine-id to the read-only rootfs
+# Only when systemd had to make one up: it then bind-mounts a tmpfs file here.
+ConditionPathIsMountPoint=/etc/machine-id
+After=systemd-remount-fs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/machine-id-persist
+
+[Install]
+WantedBy=multi-user.target

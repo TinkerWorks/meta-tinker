@@ -1,0 +1,36 @@
+#!/bin/sh
+# The hardware watchdog only sees a hung CPU. On 2026-09-27 sensors-hallway was
+# unreachable for 12 hours with that watchdog armed and PID 1 petting it: the
+# board was alive, its network was not (the USB NIC, r8152, is the only path).
+# This covers that case. Every minute, ping the default gateway; after 5
+# misses force a reboot, and say so in the kernel log first, which is the
+# journal (persistent, so it survives the reboot) and the netconsole stream.
+#
+# A router outage looks the same from here and costs a reboot every 5 minutes
+# until it is back. Acceptable for a sensor.
+#
+# Re-authorizing the USB device under the NIC (echo 0/1 > authorized) was
+# tried first as a gentler step: on 2026-09-28 it took sensors-hallway off the
+# network for good, so a reboot is the only recovery here.
+STATE=/run/net-watchdog.fails
+REBOOT_AT=5
+
+route=$(ip -4 route show default 2>/dev/null | head -n 1)
+gw=$(echo "$route" | awk '{print $3}')
+n=$(cat $STATE 2>/dev/null || echo 0)
+
+if [ -n "$gw" ] && ping -c 1 -W 3 "$gw" >/dev/null 2>&1; then
+    [ "$n" -gt 0 ] && echo "<5>net-watchdog: gateway $gw reachable again after $n misses" > /dev/kmsg
+    echo 0 > $STATE
+    exit 0
+fi
+
+n=$((n + 1)); echo $n > $STATE
+echo "<4>net-watchdog: gateway ${gw:-unknown} unreachable, miss $n of $REBOOT_AT" > /dev/kmsg
+
+if [ "$n" -ge "$REBOOT_AT" ]; then
+    echo "<2>net-watchdog: forcing a reboot" > /dev/kmsg
+    sync
+    echo 1 > /proc/sys/kernel/sysrq
+    echo b > /proc/sysrq-trigger
+fi

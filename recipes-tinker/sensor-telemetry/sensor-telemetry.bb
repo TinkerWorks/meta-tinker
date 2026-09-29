@@ -16,6 +16,11 @@ SRC_URI = "file://netconsole-up \
            file://kmsg-heartbeat \
            file://kmsg-heartbeat.service \
            file://kmsg-heartbeat.timer \
+           file://net-watchdog \
+           file://net-watchdog.service \
+           file://net-watchdog.timer \
+           file://machine-id-persist \
+           file://machine-id-persist.service \
            file://journald-persistent.conf \
            file://journal-on-home.conf"
 
@@ -26,26 +31,31 @@ RDEPENDS:${PN} = "rpi-vcio kmod"
 
 inherit systemd
 
-SYSTEMD_SERVICE:${PN} = "netconsole.service kmsg-heartbeat.timer"
+SYSTEMD_SERVICE:${PN} = "netconsole.service kmsg-heartbeat.timer net-watchdog.timer machine-id-persist.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
 do_install() {
     install -d ${D}${sbindir}
     install -m 0755 ${UNPACKDIR}/netconsole-up ${D}${sbindir}/
     install -m 0755 ${UNPACKDIR}/kmsg-heartbeat ${D}${sbindir}/
+    install -m 0755 ${UNPACKDIR}/net-watchdog ${D}${sbindir}/
+    install -m 0755 ${UNPACKDIR}/machine-id-persist ${D}${sbindir}/
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/netconsole.service ${D}${systemd_system_unitdir}/
     install -m 0644 ${UNPACKDIR}/kmsg-heartbeat.service ${D}${systemd_system_unitdir}/
     install -m 0644 ${UNPACKDIR}/kmsg-heartbeat.timer ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/net-watchdog.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/net-watchdog.timer ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/machine-id-persist.service ${D}${systemd_system_unitdir}/
     install -d ${D}${systemd_unitdir}/journald.conf.d
     install -m 0644 ${UNPACKDIR}/journald-persistent.conf ${D}${systemd_unitdir}/journald.conf.d/
     install -d ${D}${nonarch_libdir}/tmpfiles.d
     install -m 0644 ${UNPACKDIR}/journal-on-home.conf ${D}${nonarch_libdir}/tmpfiles.d/
 }
 
-# The heartbeat service is fired by its timer and has no [Install] section, so
-# it is packaged here rather than listed in SYSTEMD_SERVICE, which would try to
-# enable it.
+# The timer-fired services have no [Install] section, so they are packaged here
+# rather than listed in SYSTEMD_SERVICE, which would try to enable them.
 FILES:${PN} += "${systemd_system_unitdir}/kmsg-heartbeat.service \
+                ${systemd_system_unitdir}/net-watchdog.service \
                 ${systemd_unitdir}/journald.conf.d/journald-persistent.conf \
                 ${nonarch_libdir}/tmpfiles.d/journal-on-home.conf"

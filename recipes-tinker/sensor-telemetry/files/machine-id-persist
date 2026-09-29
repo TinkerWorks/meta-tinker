@@ -1,0 +1,15 @@
+#!/bin/sh
+# The rootfs is read-only and ships an empty /etc/machine-id, so systemd
+# generates a transient one at every boot: each boot was a new machine, with
+# its own journal directory under /home/journal. Commit the transient id to the
+# rootfs (systemd only does this by itself when /etc is writable). The RAUC
+# hook then carries it into every new slot.
+id=$(cat /etc/machine-id)
+if mount -o remount,rw / && systemd-machine-id-setup --commit; then
+    mount -o remount,ro /
+    echo "<5>machine-id: committed $id to the rootfs, stable from the next boot" > /dev/kmsg
+else
+    mount -o remount,ro /
+    echo "<3>machine-id: commit of $id failed, this boot's id stays transient" > /dev/kmsg
+    exit 1
+fi
