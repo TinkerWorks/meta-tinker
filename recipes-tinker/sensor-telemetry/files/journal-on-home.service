@@ -1,0 +1,14 @@
+[Unit]
+Description=Move the journal to /home/journal once it exists
+# systemd-journal-flush runs before /home is mounted and before tmpfiles has
+# made the /var/log/journal symlink, finds nothing there, and leaves the
+# journal in /run - volatile, gone at the next reset. Flush again once both
+# are in place; journald then keeps writing to /home/journal.
+After=systemd-tmpfiles-setup.service home.mount
+
+[Service]
+Type=oneshot
+ExecStart=journalctl --flush
+
+[Install]
+WantedBy=sysinit.target

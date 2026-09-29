@@ -22,7 +22,8 @@ SRC_URI = "file://netconsole-up \
            file://machine-id-persist \
            file://machine-id-persist.service \
            file://journald-persistent.conf \
-           file://journal-on-home.conf"
+           file://journal-on-home.conf \
+           file://journal-on-home.service"
 
 S = "${WORKDIR}/sources"
 UNPACKDIR = "${S}"
@@ -31,7 +32,7 @@ RDEPENDS:${PN} = "rpi-vcio kmod"
 
 inherit systemd
 
-SYSTEMD_SERVICE:${PN} = "netconsole.service kmsg-heartbeat.timer net-watchdog.timer machine-id-persist.service"
+SYSTEMD_SERVICE:${PN} = "netconsole.service kmsg-heartbeat.timer net-watchdog.timer machine-id-persist.service journal-on-home.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
 do_install() {
@@ -47,6 +48,7 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/net-watchdog.service ${D}${systemd_system_unitdir}/
     install -m 0644 ${UNPACKDIR}/net-watchdog.timer ${D}${systemd_system_unitdir}/
     install -m 0644 ${UNPACKDIR}/machine-id-persist.service ${D}${systemd_system_unitdir}/
+    install -m 0644 ${UNPACKDIR}/journal-on-home.service ${D}${systemd_system_unitdir}/
     install -d ${D}${systemd_unitdir}/journald.conf.d
     install -m 0644 ${UNPACKDIR}/journald-persistent.conf ${D}${systemd_unitdir}/journald.conf.d/
     install -d ${D}${nonarch_libdir}/tmpfiles.d
