@@ -8,4 +8,9 @@ read -r t < /sys/class/thermal/thermal_zone0/temp
 read -r l1 _ < /proc/loadavg
 v=$(rpi-vcio 2>/dev/null | sed -n 's/^core_volt=\([0-9]*\) uV.*/\1/p')
 thr=$(rpi-vcio 2>/dev/null | sed -n 's/^throttled=//p')
-echo "<6>heartbeat host=$(hostname) up=${up}s temp=$((t/1000))C load=$l1 core_uV=${v:-0} throttled=${thr:-0x0}" > /dev/kmsg
+# USB link rate of the device behind eth0 (the PoE HAT's RTL8152): 480 is USB
+# 2.0 high speed, 12 means the link fell back to USB 1.1. A marginal Zero USB
+# port did that on the old hallway board and then dropped off the network
+# under the camera stream. Appended last so older parsers still match.
+usb=$(cat /sys/class/net/eth0/device/../speed 2>/dev/null)
+echo "<6>heartbeat host=$(hostname) up=${up}s temp=$((t/1000))C load=$l1 core_uV=${v:-0} throttled=${thr:-0x0} usb=${usb:-0}" > /dev/kmsg
