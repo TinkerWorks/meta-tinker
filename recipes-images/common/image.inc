@@ -7,6 +7,9 @@ IMAGE_INSTALL:append = " rauc-grow-data-part "
 
 IMAGE_INSTALL:append = " networkmanager "
 
+# second network path; inert until /data/standby-wifi/psk exists
+IMAGE_INSTALL:append = " standby-wifi "
+
 IMAGE_INSTALL:append = " python3 "
 
 IMAGE_INSTALL:append = " memtester "

@@ -1,0 +1,18 @@
+[Unit]
+Description=Standby Wi-Fi profile from /data
+# Same early slot as set-device-hostname: the profile has to exist before the
+# network manager reads its config, and it needs /data for the password and
+# the hostname.
+DefaultDependencies=no
+Wants=data.mount
+After=data.mount set-device-hostname.service
+Before=network-pre.target NetworkManager.service systemd-networkd.service
+ConditionPathExists=/data/standby-wifi/psk
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/sbin/standby-wifi-setup
+
+[Install]
+WantedBy=sysinit.target

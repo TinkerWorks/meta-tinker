@@ -1,0 +1,16 @@
+[Unit]
+Description=Standby Wi-Fi supplicant (systemd-networkd devices)
+# Only the panels: NetworkManager runs its own supplicant on the sensors, and
+# there the setup script writes no wpa_supplicant.conf.
+ConditionPathExists=/run/standby-wifi/wpa_supplicant.conf
+After=standby-wifi.service sys-subsystem-net-devices-wlan0.device
+BindsTo=sys-subsystem-net-devices-wlan0.device
+
+[Service]
+ExecStart=/usr/sbin/wpa_supplicant -i wlan0 -D nl80211 -c /run/standby-wifi/wpa_supplicant.conf
+Restart=on-failure
+RestartSec=10
+
+[Install]
+# started when wlan0 appears; boards without Wi-Fi never start it
+WantedBy=sys-subsystem-net-devices-wlan0.device

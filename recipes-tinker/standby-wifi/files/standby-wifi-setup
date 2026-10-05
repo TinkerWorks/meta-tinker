@@ -1,0 +1,79 @@
+#!/bin/sh
+# Standby Wi-Fi beside the wired link. The wired NIC on the sensors is a USB
+# chip on the PoE HAT; when it wedges the board is alive but unreachable, and
+# a second, independent path is how we get in to see why.
+#
+# The password never goes into the image: it lives on /data (per device,
+# survives OTA and rollback). With no /data/standby-wifi/psk this does nothing.
+# The profile is generated into /run on every boot, which both NetworkManager
+# (sensors) and systemd-networkd (panels) read, so a read-only rootfs is fine.
+#
+# The lease registers as <hostname>-wifi, so DDNS keeps <hostname> on the
+# wired address instead of the two links overwriting each other. Route metric
+# 600 keeps wired as the default path; Wi-Fi only carries traffic when wired
+# is gone.
+D=/data/standby-wifi
+[ -s "$D/psk" ] || exit 0
+SSID=$(head -n1 "$D/ssid" 2>/dev/null); SSID=${SSID:-tinker.NeT}
+PSK=$(head -n1 "$D/psk" | tr -d '\r')
+NAME=$(head -n1 /data/hostname 2>/dev/null); NAME=${NAME:-$(hostname)}
+HOST="$NAME-wifi"
+umask 077
+
+if [ -x /usr/sbin/NetworkManager ] || [ -x /usr/bin/NetworkManager ]; then
+    mkdir -p /run/NetworkManager/system-connections
+    cat > /run/NetworkManager/system-connections/standby-wifi.nmconnection <<PROFILE
+[connection]
+id=standby-wifi
+type=wifi
+interface-name=wlan0
+autoconnect=true
+
+[wifi]
+mode=infrastructure
+ssid=$SSID
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk=$PSK
+
+[ipv4]
+method=auto
+route-metric=600
+dhcp-hostname=$HOST
+
+[ipv6]
+method=auto
+route-metric=600
+dhcp-hostname=$HOST
+PROFILE
+else
+    mkdir -p /run/standby-wifi
+    cat > /run/standby-wifi/wpa_supplicant.conf <<SUPP
+ctrl_interface=/run/wpa_supplicant
+network={
+    ssid="$SSID"
+    psk="$PSK"
+    key_mgmt=WPA-PSK
+}
+SUPP
+    mkdir -p /run/systemd/network
+    cat > /run/systemd/network/70-standby-wifi.network <<NETWORK
+[Match]
+Name=wlan0
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+RouteMetric=600
+SendHostname=yes
+Hostname=$HOST
+UseHostname=no
+
+[IPv6AcceptRA]
+RouteMetric=600
+NETWORK
+    chmod 644 /run/systemd/network/70-standby-wifi.network
+fi
+echo "<6>standby-wifi: profile for $SSID as $HOST" > /dev/kmsg
