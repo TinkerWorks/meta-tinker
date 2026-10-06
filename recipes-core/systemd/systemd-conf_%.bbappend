@@ -56,6 +56,25 @@ UseHostname=no
 EOF
 }
 
+do_install:append() {
+    # /var/lib and /var/tmp are only writable once volatile-binds has mounted
+    # /var/volatile and bind-mounted /var/volatile/lib over /var/lib. Those are
+    # services (var-volatile-lib.service), so the units' own After=var-lib.mount
+    # orders against nothing at boot. On panel-entrance (Pi 3B+) timesyncd used
+    # up its five restarts in 0.6s, 0.1s before /var/lib became writable, and
+    # gave up for good: no NTP, and with no RTC the clock stayed at the image
+    # build date (May 2025) until someone restarted it. resolved had the same
+    # race on /var/volatile/tmp and only survived by luck.
+    install -d ${D}${systemd_system_unitdir}/systemd-timesyncd.service.d
+    printf '[Unit]\nWants=var-volatile-lib.service\nAfter=var-volatile-lib.service\n' \
+        > ${D}${systemd_system_unitdir}/systemd-timesyncd.service.d/10-var-lib.conf
+    install -d ${D}${systemd_system_unitdir}/systemd-resolved.service.d
+    printf '[Unit]\nRequiresMountsFor=/var/volatile\n' \
+        > ${D}${systemd_system_unitdir}/systemd-resolved.service.d/10-var-volatile.conf
+}
+
 # systemd-conf sets FILES:${PN} explicitly and it does not cover system units.
 FILES:${PN} += " ${systemd_system_unitdir}/set-device-hostname.service \
-                 ${systemd_system_unitdir}/sysinit.target.wants/"
+                 ${systemd_system_unitdir}/sysinit.target.wants/ \
+                 ${systemd_system_unitdir}/systemd-timesyncd.service.d/ \
+                 ${systemd_system_unitdir}/systemd-resolved.service.d/"
