@@ -9,6 +9,8 @@
 #                          worker, start it again; the HA login (Local
 #                          Storage) is kept
 #   Screen                 DPMS on/off; a touch wakes it as well
+#   Screen timeout         minutes until the screen sleeps (0 = never);
+#                          kept in /data/panel-agent/screen_timeout
 # and reports online/offline, CPU temperature, uptime, image version and the
 # booted RAUC slot.
 #
@@ -20,10 +22,25 @@ HOST=$(hostname)
 BASE="tinker/$HOST"
 DISC=homeassistant
 PROFILE=/home/panel/.config/chromium/Default
+STATE=/data/panel-agent
 
 pub() { mosquitto_pub -h "$BROKER" -q 1 "$@"; }
 
 on_display() { su -s /bin/sh panel -c "DISPLAY=:0 $*"; }
+
+# Screen blanking and DPMS together, so the panel goes dark after $1 minutes.
+set_timeout() {
+    if [ "$1" -eq 0 ]; then
+        on_display xset s off
+        on_display xset -dpms
+    else
+        on_display xset s $(( $1 * 60 ))
+        on_display xset +dpms
+        on_display xset dpms $(( $1 * 60 )) $(( $1 * 60 )) $(( $1 * 60 ))
+    fi
+    mkdir -p "$STATE" && echo "$1" > "$STATE/screen_timeout"
+    pub -r -t "$BASE/screen_timeout" -m "$1"
+}
 
 screen_state() {
     if on_display xset q 2>/dev/null | grep -q "Monitor is Off"; then echo OFF; else echo ON; fi
@@ -44,6 +61,8 @@ announce() {
     done
     pub -r -t "$DISC/switch/$HOST/screen/config" -m \
         "{\"name\":\"Screen\",\"unique_id\":\"${HOST}_screen\",\"icon\":\"mdi:monitor\",\"command_topic\":\"$BASE/screen/set\",\"state_topic\":\"$BASE/screen\",$av,$dev}"
+    pub -r -t "$DISC/number/$HOST/screen_timeout/config" -m \
+        "{\"name\":\"Screen timeout\",\"unique_id\":\"${HOST}_screen_timeout\",\"icon\":\"mdi:timer-outline\",\"min\":0,\"max\":120,\"step\":1,\"mode\":\"box\",\"unit_of_measurement\":\"min\",\"entity_category\":\"config\",\"command_topic\":\"$BASE/screen_timeout/set\",\"state_topic\":\"$BASE/screen_timeout\",$av,$dev}"
     pub -r -t "$DISC/sensor/$HOST/cpu_temp/config" -m \
         "{\"name\":\"CPU temperature\",\"unique_id\":\"${HOST}_cpu_temp\",\"device_class\":\"temperature\",\"state_class\":\"measurement\",\"unit_of_measurement\":\"°C\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/cpu_temp\",$av,$dev}"
     pub -r -t "$DISC/sensor/$HOST/booted/config" -m \
@@ -91,6 +110,11 @@ handle() {
         "$BASE/screen/set ON")
             on_display xset dpms force on
             pub -r -t "$BASE/screen" -m ON ;;
+        "$BASE/screen_timeout/set "*)
+            case "$2" in
+                ''|*[!0-9]*) echo "ignored screen timeout: $2" ;;
+                *) set_timeout "$2" ;;
+            esac ;;
         "$BASE/screen/set OFF")
             on_display xset +dpms
             on_display xset dpms force off
@@ -99,13 +123,17 @@ handle() {
 }
 
 announce
+# X keeps no setting across restarts: re-apply the stored timeout (default 10).
+t=$(head -n1 "$STATE/screen_timeout" 2>/dev/null)
+case "$t" in ''|*[!0-9]*) t=10 ;; esac
+set_timeout "$t"
 report &
 REPORT=$!
 trap 'kill $REPORT 2>/dev/null; pub -r -t "$BASE/status" -m offline' EXIT
 
 # The subscription holds the broker connection; its will marks the panel
 # offline in Home Assistant if the panel dies or loses the network.
-mosquitto_sub -h "$BROKER" -q 1 -v -t "$BASE/cmd" -t "$BASE/screen/set" \
+mosquitto_sub -h "$BROKER" -q 1 -v -t "$BASE/cmd" -t "$BASE/screen/set" -t "$BASE/screen_timeout/set" \
     --will-topic "$BASE/status" --will-payload offline --will-retain |
 while read -r topic payload; do
     handle "$topic" "$payload"
