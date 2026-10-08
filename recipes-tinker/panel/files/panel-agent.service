@@ -1,0 +1,12 @@
+[Unit]
+Description=Wall panel Home Assistant agent (MQTT)
+Wants=network-online.target
+After=network-online.target panel.service
+
+[Service]
+ExecStart=/usr/bin/panel-agent
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

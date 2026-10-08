@@ -1,0 +1,112 @@
+#!/bin/sh
+# panel-agent: makes a wall panel a Home Assistant device over MQTT.
+#
+# Announces itself with MQTT discovery (prefix homeassistant/), then serves
+# commands on tinker/<host>/...:
+#   Reboot                 systemctl reboot, refused while RAUC is installing
+#   Restart browser        restart panel.service (Chromium kiosk)
+#   Clear cache & reload   stop Chromium, drop its caches and HA's service
+#                          worker, start it again; the HA login (Local
+#                          Storage) is kept
+#   Screen                 DPMS on/off; a touch wakes it as well
+# and reports online/offline, CPU temperature, uptime, image version and the
+# booted RAUC slot.
+#
+# The broker is anonymous; its host can be overridden in
+# /data/panel-agent/broker (default mqtt.tinker.haus).
+BROKER=$(head -n1 /data/panel-agent/broker 2>/dev/null)
+BROKER=${BROKER:-mqtt.tinker.haus}
+HOST=$(hostname)
+BASE="tinker/$HOST"
+DISC=homeassistant
+PROFILE=/home/panel/.config/chromium/Default
+
+pub() { mosquitto_pub -h "$BROKER" -q 1 "$@"; }
+
+on_display() { su -s /bin/sh panel -c "DISPLAY=:0 $*"; }
+
+screen_state() {
+    if on_display xset q 2>/dev/null | grep -q "Monitor is Off"; then echo OFF; else echo ON; fi
+}
+
+announce() {
+    model=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
+    version=$(grep -oE "meta-tinker += [^ ]+" /etc/buildinfo 2>/dev/null | awk '{print $3}' | sed 's/^HEAD://' | cut -c1-12)
+    dev="\"device\":{\"identifiers\":[\"tinker_$HOST\"],\"name\":\"$HOST\",\"manufacturer\":\"TinkerDistro\",\"model\":\"$model\",\"sw_version\":\"$version\"}"
+    av="\"availability_topic\":\"$BASE/status\""
+    for b in "reboot|Reboot|restart|reboot" \
+             "restart_browser|Restart browser||restart_browser" \
+             "clear_cache|Clear cache & reload||clear_cache"; do
+        id=${b%%|*}; rest=${b#*|}; name=${rest%%|*}; rest=${rest#*|}; class=${rest%%|*}; payload=${rest#*|}
+        cls=""; [ -n "$class" ] && cls="\"device_class\":\"$class\","
+        pub -r -t "$DISC/button/$HOST/$id/config" -m \
+            "{\"name\":\"$name\",\"unique_id\":\"${HOST}_$id\",${cls}\"command_topic\":\"$BASE/cmd\",\"payload_press\":\"$payload\",\"entity_category\":\"config\",$av,$dev}"
+    done
+    pub -r -t "$DISC/switch/$HOST/screen/config" -m \
+        "{\"name\":\"Screen\",\"unique_id\":\"${HOST}_screen\",\"icon\":\"mdi:monitor\",\"command_topic\":\"$BASE/screen/set\",\"state_topic\":\"$BASE/screen\",$av,$dev}"
+    pub -r -t "$DISC/sensor/$HOST/cpu_temp/config" -m \
+        "{\"name\":\"CPU temperature\",\"unique_id\":\"${HOST}_cpu_temp\",\"device_class\":\"temperature\",\"state_class\":\"measurement\",\"unit_of_measurement\":\"°C\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/cpu_temp\",$av,$dev}"
+    pub -r -t "$DISC/sensor/$HOST/booted/config" -m \
+        "{\"name\":\"Booted\",\"unique_id\":\"${HOST}_booted\",\"device_class\":\"timestamp\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/booted\",$av,$dev}"
+    pub -r -t "$DISC/sensor/$HOST/image/config" -m \
+        "{\"name\":\"Image\",\"unique_id\":\"${HOST}_image\",\"icon\":\"mdi:package-variant\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/image\",$av,$dev}"
+    pub -r -t "$DISC/sensor/$HOST/slot/config" -m \
+        "{\"name\":\"Root slot\",\"unique_id\":\"${HOST}_slot\",\"icon\":\"mdi:harddisk\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/slot\",$av,$dev}"
+
+    pub -r -t "$BASE/booted" -m "$(date -u -d "@$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))" +%Y-%m-%dT%H:%M:%SZ)"
+    pub -r -t "$BASE/image" -m "${version:-unknown}"
+    pub -r -t "$BASE/slot" -m "$(findmnt -no SOURCE /)"
+    pub -r -t "$BASE/status" -m online
+}
+
+# Periodic state: temperature and screen (the screen also changes by touch
+# or the DPMS timeout, not only by command). "online" is repeated because
+# mosquitto_sub reconnects on its own after a network drop, while the broker
+# has already published the will ("offline") for the old connection.
+report() {
+    while :; do
+        pub -r -t "$BASE/status" -m online
+        pub -r -t "$BASE/cpu_temp" -m "$(awk '{printf "%.1f", $1/1000}' /sys/class/thermal/thermal_zone0/temp)"
+        pub -r -t "$BASE/screen" -m "$(screen_state)"
+        sleep 60
+    done
+}
+
+handle() {
+    case "$1 $2" in
+        "$BASE/cmd reboot")
+            op=$(busctl get-property de.pengutronix.rauc / de.pengutronix.rauc.Installer Operation 2>/dev/null)
+            case "$op" in
+                *idle*|"") echo "reboot requested from Home Assistant"; systemctl reboot ;;
+                *) echo "reboot refused: RAUC operation $op" ;;
+            esac ;;
+        "$BASE/cmd restart_browser")
+            echo "browser restart requested"
+            systemctl restart panel.service ;;
+        "$BASE/cmd clear_cache")
+            echo "cache clear requested"
+            systemctl stop panel.service
+            rm -rf /tmp/chromium-cache "$PROFILE/Cache" "$PROFILE/Code Cache" "$PROFILE/GPUCache" "$PROFILE/Service Worker"
+            systemctl start panel.service ;;
+        "$BASE/screen/set ON")
+            on_display xset dpms force on
+            pub -r -t "$BASE/screen" -m ON ;;
+        "$BASE/screen/set OFF")
+            on_display xset +dpms
+            on_display xset dpms force off
+            pub -r -t "$BASE/screen" -m OFF ;;
+    esac
+}
+
+announce
+report &
+REPORT=$!
+trap 'kill $REPORT 2>/dev/null; pub -r -t "$BASE/status" -m offline' EXIT
+
+# The subscription holds the broker connection; its will marks the panel
+# offline in Home Assistant if the panel dies or loses the network.
+mosquitto_sub -h "$BROKER" -q 1 -v -t "$BASE/cmd" -t "$BASE/screen/set" \
+    --will-topic "$BASE/status" --will-payload offline --will-retain |
+while read -r topic payload; do
+    handle "$topic" "$payload"
+done
