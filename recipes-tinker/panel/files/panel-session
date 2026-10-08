@@ -1,0 +1,6 @@
+#!/bin/sh
+# Weston for the wall panel, run by panel.service in a logind session on tty7.
+# Weston's own idle blanking is off (--idle-time=0): panel-agent switches the
+# backlight instead, because Home Assistant must be able to wake the screen
+# and Weston offers no way to do that from outside.
+exec /usr/bin/weston --config=/etc/panel/weston.ini --idle-time=0

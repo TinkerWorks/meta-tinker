@@ -4,15 +4,20 @@
 # Announces itself with MQTT discovery (prefix homeassistant/), then serves
 # commands on tinker/<host>/...:
 #   Reboot                 systemctl reboot, refused while RAUC is installing
-#   Restart browser        restart panel.service (Chromium kiosk)
-#   Clear cache & reload   stop Chromium, drop its caches and HA's service
-#                          worker, start it again; the HA login (Local
-#                          Storage) is kept
-#   Screen                 DPMS on/off; a touch wakes it as well
-#   Screen timeout         minutes until the screen sleeps (0 = never);
-#                          kept in /data/panel-agent/screen_timeout
-# and reports online/offline, CPU temperature, uptime, image version and the
-# booted RAUC slot.
+#   Restart browser        restart panel.service (Weston + Chromium)
+#   Clear cache & reload   stop the kiosk, drop Chromium's caches and HA's
+#                          service worker, start it again; the HA login
+#                          (Local Storage) is kept
+#   Screen                 backlight on/off; a touch turns it back on
+#   Screen timeout         minutes without touch until the backlight goes
+#                          off (0 = never); kept in /data/panel-agent
+#   Brightness             backlight level in percent; kept in /data
+# and reports online/offline, CPU temperature, boot time, image version and
+# the booted RAUC slot.
+#
+# The screen is driven through the panel's backlight rather than the
+# compositor: Weston can blank on idle but cannot be woken from outside, and
+# Home Assistant has to be able to turn the screen on (presence, doorbell).
 #
 # The broker is anonymous; its host can be overridden in
 # /data/panel-agent/broker (default mqtt.tinker.haus).
@@ -23,32 +28,82 @@ BASE="tinker/$HOST"
 DISC=homeassistant
 PROFILE=/home/panel/.config/chromium/Default
 STATE=/data/panel-agent
+RUN=/run/panel-agent
+BL=$(ls -d /sys/class/backlight/* 2>/dev/null | head -n1)
+# The touchscreen's event device (edt-ft5x06 under KMS).
+TOUCH=/dev/input/$(awk '/^N:.*ft5x06/ { f = 1 } f && /^H:/ { if (match($0, /event[0-9]+/)) print substr($0, RSTART, RLENGTH); exit }' /proc/bus/input/devices)
+mkdir -p "$STATE" "$RUN"
 
 pub() { mosquitto_pub -h "$BROKER" -q 1 "$@"; }
 
-on_display() { su -s /bin/sh panel -c "DISPLAY=:0 $*"; }
+# Seconds since boot. Idle time is measured on this clock, not the wall clock:
+# the panel has no RTC and boots in the past until NTP jumps the clock, which
+# would make any earlier touch look a year old.
+now() { cut -d. -f1 /proc/uptime; }
 
-# Screen blanking and DPMS together, so the panel goes dark after $1 minutes.
+stored() {  # stored <name> <default>: a non-negative integer kept in /data
+    v=$(head -n1 "$STATE/$1" 2>/dev/null)
+    case "$v" in ''|*[!0-9]*) v=$2 ;; esac
+    echo "$v"
+}
+
+# 0 = on, 4 = off (FB_BLANK_POWERDOWN)
+screen() {
+    echo "$1" > "$BL/bl_power"
+    [ "$1" = 0 ] && now > "$RUN/last_touch"
+    pub -r -t "$BASE/screen" -m "$([ "$1" = 0 ] && echo ON || echo OFF)"
+}
+
 set_timeout() {
-    if [ "$1" -eq 0 ]; then
-        on_display xset s off
-        on_display xset -dpms
-    else
-        on_display xset s $(( $1 * 60 ))
-        on_display xset +dpms
-        on_display xset dpms $(( $1 * 60 )) $(( $1 * 60 )) $(( $1 * 60 ))
-    fi
-    mkdir -p "$STATE" && echo "$1" > "$STATE/screen_timeout"
+    echo "$1" > "$STATE/screen_timeout"
     pub -r -t "$BASE/screen_timeout" -m "$1"
 }
 
-screen_state() {
-    if on_display xset q 2>/dev/null | grep -q "Monitor is Off"; then echo OFF; else echo ON; fi
+set_brightness() {
+    [ "$1" -gt 100 ] && set -- 100
+    [ "$1" -lt 1 ] && set -- 1
+    echo $(( $1 * $(cat "$BL/max_brightness") / 100 )) > "$BL/brightness"
+    echo "$1" > "$STATE/brightness"
+    pub -r -t "$BASE/brightness" -m "$1"
+}
+
+# Any touch counts as activity and wakes the screen. One event is read at a
+# time, then a pause, so a swipe does not spawn a process per event.
+watch_touch() {
+    while :; do
+        dd if="$TOUCH" of=/dev/null bs=24 count=1 2>/dev/null || { sleep 5; continue; }
+        now > "$RUN/last_touch"
+        [ "$(cat "$BL/bl_power")" = 0 ] || screen 0
+        sleep 1
+    done
+}
+
+# Backlight off after the screen timeout without touch.
+watch_idle() {
+    while :; do
+        sleep 15
+        t=$(stored screen_timeout 10)
+        [ "$t" -gt 0 ] && [ "$(cat "$BL/bl_power")" = 0 ] || continue
+        last=$(cat "$RUN/last_touch" 2>/dev/null || echo 0)
+        [ $(( $(now) - last )) -ge $(( t * 60 )) ] && screen 4
+    done
 }
 
 announce() {
     model=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
-    version=$(grep -oE "meta-tinker += [^ ]+" /etc/buildinfo 2>/dev/null | awk '{print $3}' | sed 's/^HEAD://' | cut -c1-12)
+    # meta-tinker commit the image was built from; "(modified)" when the tree
+    # had uncommitted changes.
+    version=$(sed -n 's/^meta-tinker *= *[^:]*:\([0-9a-f]\{12\}\)[0-9a-f]*\(.*\)$/\1\2/p' /etc/buildinfo 2>/dev/null | sed 's/ *-- modified/ (modified)/')
+    # Build and install time of the running image, from RAUC's slot status.
+    eval "$(rauc status --detailed --output-format=shell 2>/dev/null | grep -E '^RAUC_SLOT_(STATE|STATUS_BUNDLE_BUILD|STATUS_INSTALLED_TIMESTAMP)_[0-9]+=')"
+    built=""; installed=""; st=""
+    for n in 1 2 3 4 5 6; do
+        eval "st=\${RAUC_SLOT_STATE_$n:-}"
+        [ "$st" = booted ] || continue
+        eval "b=\${RAUC_SLOT_STATUS_BUNDLE_BUILD_$n:-}; installed=\${RAUC_SLOT_STATUS_INSTALLED_TIMESTAMP_$n:-}"
+        # 20261006084442 -> 2026-10-06T08:44:42Z
+        [ -n "$b" ] && built=$(echo "$b" | sed 's/^\(....\)\(..\)\(..\)\(..\)\(..\)\(..\)$/\1-\2-\3T\4:\5:\6Z/')
+    done
     dev="\"device\":{\"identifiers\":[\"tinker_$HOST\"],\"name\":\"$HOST\",\"manufacturer\":\"TinkerDistro\",\"model\":\"$model\",\"sw_version\":\"$version\"}"
     av="\"availability_topic\":\"$BASE/status\""
     for b in "reboot|Reboot|restart|reboot" \
@@ -59,34 +114,44 @@ announce() {
         pub -r -t "$DISC/button/$HOST/$id/config" -m \
             "{\"name\":\"$name\",\"unique_id\":\"${HOST}_$id\",${cls}\"command_topic\":\"$BASE/cmd\",\"payload_press\":\"$payload\",\"entity_category\":\"config\",$av,$dev}"
     done
-    pub -r -t "$DISC/switch/$HOST/screen/config" -m \
-        "{\"name\":\"Screen\",\"unique_id\":\"${HOST}_screen\",\"icon\":\"mdi:monitor\",\"command_topic\":\"$BASE/screen/set\",\"state_topic\":\"$BASE/screen\",$av,$dev}"
-    pub -r -t "$DISC/number/$HOST/screen_timeout/config" -m \
-        "{\"name\":\"Screen timeout\",\"unique_id\":\"${HOST}_screen_timeout\",\"icon\":\"mdi:timer-outline\",\"min\":0,\"max\":120,\"step\":1,\"mode\":\"box\",\"unit_of_measurement\":\"min\",\"entity_category\":\"config\",\"command_topic\":\"$BASE/screen_timeout/set\",\"state_topic\":\"$BASE/screen_timeout\",$av,$dev}"
+    if [ -n "$BL" ]; then
+        pub -r -t "$DISC/switch/$HOST/screen/config" -m \
+            "{\"name\":\"Screen\",\"unique_id\":\"${HOST}_screen\",\"icon\":\"mdi:monitor\",\"command_topic\":\"$BASE/screen/set\",\"state_topic\":\"$BASE/screen\",$av,$dev}"
+        pub -r -t "$DISC/number/$HOST/screen_timeout/config" -m \
+            "{\"name\":\"Screen timeout\",\"unique_id\":\"${HOST}_screen_timeout\",\"icon\":\"mdi:timer-outline\",\"min\":0,\"max\":120,\"step\":1,\"mode\":\"box\",\"unit_of_measurement\":\"min\",\"entity_category\":\"config\",\"command_topic\":\"$BASE/screen_timeout/set\",\"state_topic\":\"$BASE/screen_timeout\",$av,$dev}"
+        pub -r -t "$DISC/number/$HOST/brightness/config" -m \
+            "{\"name\":\"Brightness\",\"unique_id\":\"${HOST}_brightness\",\"icon\":\"mdi:brightness-6\",\"min\":1,\"max\":100,\"step\":1,\"mode\":\"slider\",\"unit_of_measurement\":\"%\",\"command_topic\":\"$BASE/brightness/set\",\"state_topic\":\"$BASE/brightness\",$av,$dev}"
+    fi
     pub -r -t "$DISC/sensor/$HOST/cpu_temp/config" -m \
         "{\"name\":\"CPU temperature\",\"unique_id\":\"${HOST}_cpu_temp\",\"device_class\":\"temperature\",\"state_class\":\"measurement\",\"unit_of_measurement\":\"°C\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/cpu_temp\",$av,$dev}"
     pub -r -t "$DISC/sensor/$HOST/booted/config" -m \
         "{\"name\":\"Booted\",\"unique_id\":\"${HOST}_booted\",\"device_class\":\"timestamp\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/booted\",$av,$dev}"
     pub -r -t "$DISC/sensor/$HOST/image/config" -m \
         "{\"name\":\"Image\",\"unique_id\":\"${HOST}_image\",\"icon\":\"mdi:package-variant\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/image\",$av,$dev}"
-    pub -r -t "$DISC/sensor/$HOST/slot/config" -m \
-        "{\"name\":\"Root slot\",\"unique_id\":\"${HOST}_slot\",\"icon\":\"mdi:harddisk\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/slot\",$av,$dev}"
+    for s in "built|Image built" "installed|Installed"; do
+        pub -r -t "$DISC/sensor/$HOST/${s%%|*}/config" -m \
+            "{\"name\":\"${s#*|}\",\"unique_id\":\"${HOST}_${s%%|*}\",\"device_class\":\"timestamp\",\"entity_category\":\"diagnostic\",\"state_topic\":\"$BASE/${s%%|*}\",$av,$dev}"
+    done
+    # The root slot sensor of the first agent version told nothing useful; an
+    # empty retained config removes it from Home Assistant.
+    pub -r -n -t "$DISC/sensor/$HOST/slot/config"
+    pub -r -n -t "$BASE/slot"
 
-    pub -r -t "$BASE/booted" -m "$(date -u -d "@$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))" +%Y-%m-%dT%H:%M:%SZ)"
     pub -r -t "$BASE/image" -m "${version:-unknown}"
-    pub -r -t "$BASE/slot" -m "$(findmnt -no SOURCE /)"
+    [ -n "$built" ] && pub -r -t "$BASE/built" -m "$built"
+    [ -n "$installed" ] && pub -r -t "$BASE/installed" -m "$installed"
     pub -r -t "$BASE/status" -m online
 }
 
-# Periodic state: temperature and screen (the screen also changes by touch
-# or the DPMS timeout, not only by command). "online" is repeated because
-# mosquitto_sub reconnects on its own after a network drop, while the broker
-# has already published the will ("offline") for the old connection.
+# Periodic state. "online" is repeated because mosquitto_sub reconnects on its
+# own after a network drop, while the broker has already published the will
+# ("offline") for the old connection.
 report() {
     while :; do
         pub -r -t "$BASE/status" -m online
         pub -r -t "$BASE/cpu_temp" -m "$(awk '{printf "%.1f", $1/1000}' /sys/class/thermal/thermal_zone0/temp)"
-        pub -r -t "$BASE/screen" -m "$(screen_state)"
+        # Re-derived each time: until NTP has set the clock it is wrong.
+        pub -r -t "$BASE/booted" -m "$(date -u -d "@$(( $(date +%s) - $(now) ))" +%Y-%m-%dT%H:%M:%SZ)"
         sleep 60
     done
 }
@@ -107,33 +172,36 @@ handle() {
             systemctl stop panel.service
             rm -rf /tmp/chromium-cache "$PROFILE/Cache" "$PROFILE/Code Cache" "$PROFILE/GPUCache" "$PROFILE/Service Worker"
             systemctl start panel.service ;;
-        "$BASE/screen/set ON")
-            on_display xset dpms force on
-            pub -r -t "$BASE/screen" -m ON ;;
-        "$BASE/screen_timeout/set "*)
-            case "$2" in
-                ''|*[!0-9]*) echo "ignored screen timeout: $2" ;;
-                *) set_timeout "$2" ;;
+        "$BASE/screen/set ON") screen 0 ;;
+        "$BASE/screen/set OFF") screen 4 ;;
+        "$BASE/screen_timeout/set "*|"$BASE/brightness/set "*)
+            v=${2%%.*}  # Home Assistant may send 15.0
+            case "$v" in
+                ''|*[!0-9]*) echo "ignored $1: $2" ;;
+                *) case "$1" in
+                       */screen_timeout/set) set_timeout "$v" ;;
+                       *) set_brightness "$v" ;;
+                   esac ;;
             esac ;;
-        "$BASE/screen/set OFF")
-            on_display xset +dpms
-            on_display xset dpms force off
-            pub -r -t "$BASE/screen" -m OFF ;;
     esac
 }
 
 announce
-# X keeps no setting across restarts: re-apply the stored timeout (default 10).
-t=$(head -n1 "$STATE/screen_timeout" 2>/dev/null)
-case "$t" in ''|*[!0-9]*) t=10 ;; esac
-set_timeout "$t"
-report &
-REPORT=$!
-trap 'kill $REPORT 2>/dev/null; pub -r -t "$BASE/status" -m offline' EXIT
+PIDS=""
+if [ -n "$BL" ]; then
+    set_timeout "$(stored screen_timeout 10)"
+    set_brightness "$(stored brightness 100)"
+    screen 0
+    [ -c "$TOUCH" ] && { watch_touch & PIDS="$PIDS $!"; }
+    watch_idle & PIDS="$PIDS $!"
+fi
+report & PIDS="$PIDS $!"
+trap 'kill $PIDS 2>/dev/null; pub -r -t "$BASE/status" -m offline' EXIT
 
 # The subscription holds the broker connection; its will marks the panel
 # offline in Home Assistant if the panel dies or loses the network.
-mosquitto_sub -h "$BROKER" -q 1 -v -t "$BASE/cmd" -t "$BASE/screen/set" -t "$BASE/screen_timeout/set" \
+mosquitto_sub -h "$BROKER" -q 1 -v -t "$BASE/cmd" -t "$BASE/screen/set" \
+    -t "$BASE/screen_timeout/set" -t "$BASE/brightness/set" \
     --will-topic "$BASE/status" --will-payload offline --will-retain |
 while read -r topic payload; do
     handle "$topic" "$payload"

@@ -6,10 +6,14 @@ require ../common/image.inc
 
 EXTRA_USERS_PARAMS:append = "useradd -m panel;"
 
-IMAGE_INSTALL:append = " chromium-x11 "
-
-IMAGE_FEATURES:append = " x11-base hwcodecs"
-REQUIRED_DISTRO_FEATURES = "x11"
+# Wayland kiosk: Weston's kiosk shell runs Chromium (both pulled in by the
+# panel recipe). No X server, window manager or touch calibration.
+IMAGE_FEATURES:append = " hwcodecs"
+REQUIRED_DISTRO_FEATURES = "wayland opengl"
+SYSTEMD_DEFAULT_TARGET = "graphical.target"
+# weston recommends weston-init, whose weston.service would start a second
+# compositor on the panel; panel.service runs Weston itself.
+BAD_RECOMMENDATIONS += "weston-init"
 
 IMAGE_INSTALL:append = " panel "
 

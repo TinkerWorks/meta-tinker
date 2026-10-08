@@ -1,0 +1,15 @@
+#!/bin/sh
+# Chromium on Wayland, launched by Weston's kiosk shell (see weston.ini).
+# A hard kill leaves Singleton* behind and chromium then refuses to start.
+rm -rf "$HOME/.config/chromium/Singleton"*
+exec dbus-run-session -- /usr/bin/chromium \
+    https://homeassistant.tinker.haus \
+    --ozone-platform=wayland \
+    --kiosk --noerrdialogs \
+    --disable-translate \
+    --no-first-run \
+    --disable-infobars \
+    --disable-features=TranslateUI \
+    --enable-features=OverlayScrollbar \
+    --disk-cache-dir=/tmp/chromium-cache \
+    --password-store=basic

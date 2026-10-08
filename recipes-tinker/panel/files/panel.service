@@ -1,26 +1,27 @@
 [Unit]
-Description=ControlCenter kiosk browser
-After=xserver-nodm.service
-Requires=xserver-nodm.service
+Description=ControlCenter kiosk (Chromium in Weston's kiosk shell)
+After=systemd-user-sessions.service network-online.target
+Wants=network-online.target
+# Weston takes over tty7; keep a getty off it.
+Conflicts=getty@tty7.service
+After=getty@tty7.service
 
 [Service]
 User=panel
-Environment=DISPLAY=:0
-# A hard kill leaves this behind and chromium then refuses to start.
-ExecStartPre=/bin/sh -c 'rm -rf /home/panel/.config/chromium/Singleton*'
-ExecStart=/usr/bin/dbus-run-session -- /usr/bin/chromium \
-    https://homeassistant.tinker.haus \
-    --start-fullscreen \
-    --kiosk --noerrdialogs \
-    --disable-translate \
-    --no-first-run \
-    --fast \
-    --fast-start \
-    --disable-infobars \
-    --disable-features=TranslateUI \
-    --enable-features=OverlayScrollbar \
-    --disk-cache-dir=/tmp/chromium-cache \
-    --password-store=basic
+# A real logind session on tty7: it gives Weston the display and the
+# touchscreen (seat0 device access) without extra groups or seatd.
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+ExecStartPre=+/bin/chvt 7
+ExecStart=/usr/bin/panel-session
 Restart=always
 RestartSec=2
 
