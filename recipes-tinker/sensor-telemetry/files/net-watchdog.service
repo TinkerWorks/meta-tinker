@@ -1,5 +1,5 @@
 [Unit]
-Description=Reboot when the gateway stays unreachable
+Description=Reboot (at most twice in a row) when the wired link stays down
 
 [Service]
 Type=oneshot

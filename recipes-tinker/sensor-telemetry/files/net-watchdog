@@ -1,36 +1,61 @@
 #!/bin/sh
 # The hardware watchdog only sees a hung CPU. On 2026-09-27 sensors-hallway was
 # unreachable for 12 hours with that watchdog armed and PID 1 petting it: the
-# board was alive, its network was not (the USB NIC, r8152, is the only path).
-# This covers that case. Every minute, ping the default gateway; after 5
-# misses force a reboot, and say so in the kernel log first, which is the
-# journal (persistent, so it survives the reboot) and the netconsole stream.
+# board was alive, its network was not (the USB NIC, r8152, on the PoE HAT).
+# This covers that case. Every minute, ping the wired gateway through eth0;
+# after 5 misses force a reboot, and say so in the kernel log first, which is
+# the journal (persistent, so it survives the reboot) and the netconsole
+# stream.
 #
-# A router outage looks the same from here and costs a reboot every 5 minutes
-# until it is back. Acceptable for a sensor.
+# It checks the wired link itself, not "a default route": since the standby
+# Wi-Fi exists, a dead NIC just moves the default route to wlan0, the Wi-Fi
+# gateway answers, and a dead wired link would never be noticed.
+#
+# Reboots are capped at MAX_REBOOTS in a row (counted on /data, reset once the
+# wired link works). A reboot clears a hung driver, but an r8152 that browned
+# out stays dead until its power is cut (on 2026-10-09 it came back as a broken
+# 0bda:8151 "driver CD"); after that the board stays up on Wi-Fi and logs that
+# it needs a power cycle, instead of rebooting every 5 minutes.
+#
+# A router outage looks the same from here and costs up to MAX_REBOOTS
+# reboots. Acceptable for a sensor.
 #
 # Re-authorizing the USB device under the NIC (echo 0/1 > authorized) was
 # tried first as a gentler step: on 2026-09-28 it took sensors-hallway off the
 # network for good, so a reboot is the only recovery here.
+IF=eth0
 STATE=/run/net-watchdog.fails
+REBOOTS=/data/net-watchdog.reboots
 REBOOT_AT=5
+MAX_REBOOTS=2
 
-route=$(ip -4 route show default 2>/dev/null | head -n 1)
-gw=$(echo "$route" | awk '{print $3}')
 n=$(cat $STATE 2>/dev/null || echo 0)
+r=$(cat $REBOOTS 2>/dev/null || echo 0)
+gw=$(ip -4 route show default dev $IF 2>/dev/null | awk '{print $3; exit}')
 
-if [ -n "$gw" ] && ping -c 1 -W 3 "$gw" >/dev/null 2>&1; then
-    [ "$n" -gt 0 ] && echo "<5>net-watchdog: gateway $gw reachable again after $n misses" > /dev/kmsg
+if [ -n "$gw" ] && ping -I $IF -c 1 -W 3 "$gw" >/dev/null 2>&1; then
+    [ "$n" -gt 0 ] && echo "<5>net-watchdog: $IF gateway $gw reachable again after $n misses" > /dev/kmsg
     echo 0 > $STATE
+    [ "$r" -gt 0 ] && echo 0 > $REBOOTS
     exit 0
 fi
 
-n=$((n + 1)); echo $n > $STATE
-echo "<4>net-watchdog: gateway ${gw:-unknown} unreachable, miss $n of $REBOOT_AT" > /dev/kmsg
-
-if [ "$n" -ge "$REBOOT_AT" ]; then
-    echo "<2>net-watchdog: forcing a reboot" > /dev/kmsg
-    sync
-    echo 1 > /proc/sys/kernel/sysrq
-    echo b > /proc/sysrq-trigger
+if [ ! -e /sys/class/net/$IF ]; then
+    why="$IF is gone"
+else
+    why="$IF gateway ${gw:-unknown} unreachable"
 fi
+n=$((n + 1)); echo $n > $STATE
+echo "<4>net-watchdog: $why, miss $n of $REBOOT_AT" > /dev/kmsg
+
+[ "$n" -ge "$REBOOT_AT" ] || exit 0
+if [ "$r" -ge "$MAX_REBOOTS" ]; then
+    # Logged once per boot, then quiet.
+    [ "$n" -eq "$REBOOT_AT" ] && echo "<2>net-watchdog: $IF still down after $r reboots; staying up on Wi-Fi, the NIC needs a power cycle" > /dev/kmsg
+    exit 0
+fi
+echo $((r + 1)) > $REBOOTS
+echo "<2>net-watchdog: forcing a reboot ($((r + 1)) of $MAX_REBOOTS)" > /dev/kmsg
+sync
+echo 1 > /proc/sys/kernel/sysrq
+echo b > /proc/sysrq-trigger
