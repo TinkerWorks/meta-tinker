@@ -23,12 +23,16 @@ SRC_URI = "file://netconsole-up \
            file://machine-id-persist.service \
            file://journald-persistent.conf \
            file://journal-on-home.conf \
-           file://journal-on-home.service"
+           file://journal-on-home.service \
+           file://rtl8151-modeswitch.conf \
+           file://41-rtl8151-modeswitch.rules"
 
 S = "${WORKDIR}/sources"
 UNPACKDIR = "${S}"
 
-RDEPENDS:${PN} = "rpi-vcio kmod"
+# usb-modeswitch(-data) brings an RTL8152 that
+# re-enumerates as its 0bda:8151 "driver CD" back to network mode.
+RDEPENDS:${PN} = "rpi-vcio kmod usb-modeswitch usb-modeswitch-data"
 
 inherit systemd
 
@@ -53,6 +57,9 @@ do_install() {
     install -m 0644 ${UNPACKDIR}/journald-persistent.conf ${D}${systemd_unitdir}/journald.conf.d/
     install -d ${D}${nonarch_libdir}/tmpfiles.d
     install -m 0644 ${UNPACKDIR}/journal-on-home.conf ${D}${nonarch_libdir}/tmpfiles.d/
+    install -d ${D}${datadir}/usb_modeswitch ${D}${nonarch_base_libdir}/udev/rules.d
+    install -m 0644 ${UNPACKDIR}/rtl8151-modeswitch.conf ${D}${datadir}/usb_modeswitch/0bda:8151
+    install -m 0644 ${UNPACKDIR}/41-rtl8151-modeswitch.rules ${D}${nonarch_base_libdir}/udev/rules.d/
 }
 
 # The timer-fired services have no [Install] section, so they are packaged here
@@ -60,4 +67,6 @@ do_install() {
 FILES:${PN} += "${systemd_system_unitdir}/kmsg-heartbeat.service \
                 ${systemd_system_unitdir}/net-watchdog.service \
                 ${systemd_unitdir}/journald.conf.d/journald-persistent.conf \
-                ${nonarch_libdir}/tmpfiles.d/journal-on-home.conf"
+                ${nonarch_libdir}/tmpfiles.d/journal-on-home.conf \
+                ${datadir}/usb_modeswitch/0bda:8151 \
+                ${nonarch_base_libdir}/udev/rules.d/41-rtl8151-modeswitch.rules"
