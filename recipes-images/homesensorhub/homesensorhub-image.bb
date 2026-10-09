@@ -6,6 +6,9 @@ require ../common/image.inc
 
 IMAGE_INSTALL:append = " tinkersensors "
 
+# Multiroom audio from the snapserver on shallowthought.
+IMAGE_INSTALL:append = " snapclient "
+
 IMAGE_INSTALL:append = " alsa-utils "
 IMAGE_INSTALL:append = " git "
 IMAGE_INSTALL:append = " gdb "

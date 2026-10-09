@@ -1,0 +1,17 @@
+# Plays the multiroom stream from shallowthought's snapserver on the voice
+# HAT's speakers. Retries on its own while the server is away. ALSA is opened
+# only while a stream plays, so the HAT's amp is off when nothing does.
+[Unit]
+Description=Snapcast client (multiroom audio from shallowthought)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/snapclient --hostID %H -s sysdefault:CARD=sndrpigooglevoi --logsink system tcp://shallowthought.tinker.haus:1704
+DynamicUser=yes
+SupplementaryGroups=audio
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
