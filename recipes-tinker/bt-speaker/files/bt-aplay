@@ -1,0 +1,10 @@
+#!/bin/sh
+# bluealsa-aplay with the output /data/bt-speaker.mode picks (bt-output sets
+# it): "house" plays through Snapcast in every room, anything else on this
+# sensor's own speaker.
+if [ "$(cat /data/bt-speaker.mode 2>/dev/null)" = house ]; then
+    pcm=snapcast_house
+else
+    pcm=sysdefault:CARD=sndrpigooglevoi
+fi
+exec /usr/bin/bluealsa-aplay -S --pcm="$pcm"

@@ -1,0 +1,8 @@
+#!/bin/sh
+# bt-output room|house: where a phone's Bluetooth audio plays. Called from the
+# "Bluetooth output" select in Home Assistant.
+case "$1" in
+room|house) echo "$1" > /data/bt-speaker.mode ;;
+*) echo "usage: bt-output room|house" >&2; exit 2 ;;
+esac
+systemctl restart bluealsa-aplay

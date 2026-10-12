@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Forward a phone's Bluetooth audio to every room.
+
+ALSA's file plugin starts this when bluealsa-aplay opens snapcast_house and
+closes stdin when the phone stops. Meanwhile stdin (raw 48000:16:2) goes to
+snapserver's tcp input, and every Snapcast group is switched to that stream;
+afterwards each group gets back the stream it had.
+"""
+import json
+import socket
+import sys
+
+SERVER = "shallowthought.tinker.haus"
+
+
+def rpc(method, params=None):
+    with socket.create_connection((SERVER, 1705), timeout=5) as s:
+        req = {"id": 1, "jsonrpc": "2.0", "method": method, "params": params or {}}
+        s.sendall((json.dumps(req) + "\r\n").encode())
+        replies = s.makefile()
+        while True:  # notifications can arrive ahead of the reply
+            msg = json.loads(replies.readline())
+            if msg.get("id") == 1:
+                return msg["result"]
+
+
+before = {g["id"]: g["stream_id"] for g in rpc("Server.GetStatus")["server"]["groups"]}
+for group in before:
+    rpc("Group.SetStream", {"id": group, "stream_id": "tcp"})
+try:
+    with socket.create_connection((SERVER, 4953)) as out:
+        while chunk := sys.stdin.buffer.read(4096):
+            out.sendall(chunk)
+finally:
+    for group, stream in before.items():
+        try:
+            rpc("Group.SetStream", {"id": group, "stream_id": stream})
+        except (OSError, KeyError, ValueError):
+            pass  # a Music Assistant stream may be gone by now
