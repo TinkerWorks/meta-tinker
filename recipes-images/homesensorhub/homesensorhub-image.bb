@@ -39,6 +39,10 @@ IMAGE_INSTALL:append = " rpi-vcio "
 # for the few seconds a capture takes.
 IMAGE_INSTALL:append = " camera-still "
 
+# Phones pair with the sensor and play through its speaker; bt-pair opens the
+# pairing window. See bt-speaker.bb.
+IMAGE_INSTALL:append = " bt-speaker "
+
 # Kernel log over UDP to shallowthought, a 30s vitals heartbeat riding it, and
 # a persistent journal on /home. The sensors reset and used to leave nothing
 # behind; this is what turns the next reset into evidence.

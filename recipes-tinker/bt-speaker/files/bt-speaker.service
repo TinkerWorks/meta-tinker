@@ -1,0 +1,12 @@
+[Unit]
+Description=Name the Bluetooth speaker and close pairing
+Requires=bluetooth.service
+After=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bt-speaker-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=bluetooth.target

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Open a two-minute window in which a phone can find and pair with this speaker.
+# main.conf's DiscoverableTimeout and PairableTimeout close it again.
+[ -e /data/bt-speaker.off ] && { echo "Bluetooth speaker is off on this sensor"; exit 1; }
+bluetoothctl pairable on
+bluetoothctl discoverable on
+# bt-agent accepts the pairing but does not trust the phone, and an untrusted
+# phone is refused the audio channel. Trust whatever pairs in the window.
+for _ in $(seq 60); do
+    sleep 2
+    bluetoothctl devices Paired | while read -r _ mac _; do
+        bluetoothctl info "$mac" | grep -q "Trusted: yes" || bluetoothctl trust "$mac"
+    done
+done

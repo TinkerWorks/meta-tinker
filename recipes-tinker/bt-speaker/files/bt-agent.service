@@ -1,0 +1,16 @@
+[Unit]
+Description=Bluetooth pairing agent (no PIN, no prompt)
+Requires=bluetooth.service
+After=bluetooth.service
+
+[Service]
+# -d is what makes bt-agent answer on its own: without it, it asks on stdin.
+# It then accepts any pairing, which is why the adapter is only pairable for
+# two minutes after bt-pair, and only lets paired devices connect.
+Type=forking
+ExecStart=/usr/bin/bt-agent -c NoInputNoOutput -d
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=bluetooth.target
