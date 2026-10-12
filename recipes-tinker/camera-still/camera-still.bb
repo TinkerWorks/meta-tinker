@@ -13,7 +13,8 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 SRC_URI = "file://camera-still.py \
-           file://camera-still.service"
+           file://camera-still.service \
+           file://90-camera-still.rules"
 
 S = "${WORKDIR}/sources"
 UNPACKDIR = "${S}"
@@ -33,4 +34,8 @@ do_install() {
     install -m 0755 ${UNPACKDIR}/camera-still.py ${D}${bindir}/camera-still
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/camera-still.service ${D}${systemd_system_unitdir}/
+    install -d ${D}${nonarch_base_libdir}/udev/rules.d
+    install -m 0644 ${UNPACKDIR}/90-camera-still.rules ${D}${nonarch_base_libdir}/udev/rules.d/
 }
+
+FILES:${PN} += "${nonarch_base_libdir}/udev/rules.d/90-camera-still.rules"

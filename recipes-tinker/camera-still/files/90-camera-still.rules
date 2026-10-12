@@ -1,0 +1,4 @@
+# The unit's ConditionPathExists=/dev/video0 is checked once, at boot, and unicam
+# can probe after that, which leaves the camera off until someone starts it.
+# Starting the unit when the device appears covers the late probe.
+SUBSYSTEM=="video4linux", KERNEL=="video0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="camera-still.service"

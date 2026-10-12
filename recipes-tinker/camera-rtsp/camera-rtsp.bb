@@ -7,7 +7,8 @@ LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
 SRC_URI = "file://camera-rtsp.c \
-           file://camera-rtsp.service"
+           file://camera-rtsp.service \
+           file://90-camera-rtsp.rules"
 
 DEPENDS = "gstreamer1.0 gstreamer1.0-plugins-base gstreamer1.0-rtsp-server"
 
@@ -41,4 +42,8 @@ do_install() {
     install -d ${D}${systemd_system_unitdir}
     install -m 0644 ${UNPACKDIR}/camera-rtsp.service \
         ${D}${systemd_system_unitdir}/camera-rtsp.service
+    install -d ${D}${nonarch_base_libdir}/udev/rules.d
+    install -m 0644 ${UNPACKDIR}/90-camera-rtsp.rules ${D}${nonarch_base_libdir}/udev/rules.d/
 }
+
+FILES:${PN} += "${nonarch_base_libdir}/udev/rules.d/90-camera-rtsp.rules"
