@@ -1,7 +1,7 @@
 #!/bin/sh
-# sensors-livingroom-balcony -> "Livingroom-balcony speaker". bluetoothd would
-# otherwise announce the bare hostname.
-room=$(hostname | sed 's/^sensors-//')
+# hub-livingroom -> "Livingroom speaker". bluetoothd would otherwise announce
+# the bare hostname.
+room=$(hostname | sed 's/^hub-//')
 name="$(echo "$room" | cut -c1 | tr a-z A-Z)$(echo "$room" | cut -c2-) speaker"
 
 # /data/bt-speaker.off keeps the radio off on a sensor where Bluetooth does
