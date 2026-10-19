@@ -1,16 +1,17 @@
 # Plays the multiroom stream from shallowthought's snapserver on the voice
 # HAT's speakers. Retries on its own while the server is away. ALSA is opened
 # only while a stream plays, so the HAT's amp is off when nothing does.
-# No --hostID: %H is still "localhost" when this starts (the name comes from
-# DHCP later), and clients sharing an ID kick each other off. The default ID
-# is the NIC's MAC; the server still shows the real hostname.
+# --hostID is /data/device-mac, the same pinned ID tinkersensors uses, so the
+# client (and its Music Assistant player) survives a NIC, Wi-Fi or Pi swap.
+# Before it is seeded, fall back to eth0's MAC, which was the old default ID.
 [Unit]
 Description=Snapcast client (multiroom audio from shallowthought)
 After=network-online.target sound.target
 Wants=network-online.target
+RequiresMountsFor=/data
 
 [Service]
-ExecStart=/usr/bin/snapclient -s sysdefault:CARD=sndrpigooglevoi --logsink system tcp://shallowthought.tinker.haus:1704
+ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /data/device-mac 2>/dev/null || cat /sys/class/net/eth0/address)" -s sysdefault:CARD=sndrpigooglevoi --logsink system tcp://shallowthought.tinker.haus:1704'
 DynamicUser=yes
 SupplementaryGroups=audio
 Restart=always
