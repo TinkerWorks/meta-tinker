@@ -16,6 +16,11 @@ DynamicUser=yes
 SupplementaryGroups=audio
 Restart=always
 RestartSec=10
+# Real-time, so the single-core Zero keeps feeding ALSA while camera-rtsp is
+# busy. At normal priority hallway underran ~8s into a 15s tone with the
+# camera running, and played it whole once snapclient was SCHED_FIFO.
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=50
 
 [Install]
 WantedBy=multi-user.target
