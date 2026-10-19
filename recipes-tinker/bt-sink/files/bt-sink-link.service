@@ -1,0 +1,15 @@
+[Unit]
+Description=Connect the Bluetooth speaker while Snapcast plays to it
+ConditionPathExists=/data/bt-sink.mac
+Requires=bluetooth.service
+After=bluetooth.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/data
+
+[Service]
+ExecStart=/usr/bin/bt-sink-link
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

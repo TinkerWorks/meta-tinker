@@ -17,6 +17,12 @@ BAD_RECOMMENDATIONS += "weston-init"
 
 IMAGE_INSTALL:append = " panel "
 
+# Snapcast to a Bluetooth speaker, inert until one is paired (see bt-sink).
+# bluealsa recommends bluealsa-aplay, the phone-to-speaker player the hubs use;
+# a panel only sends.
+IMAGE_INSTALL:append = " bt-sink "
+BAD_RECOMMENDATIONS += "bluealsa-aplay"
+
 QB_MEM = '${@bb.utils.contains("DISTRO_FEATURES", "opengl", "-m 512", "-m 256", d)}'
 
 # NetworkManager is pulled in by common/image.inc for the sensors image, whose

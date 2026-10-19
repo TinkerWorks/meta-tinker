@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Hold the Bluetooth speaker in /data/bt-sink.mac only while it has something
+to play, so it stays free for phones the rest of the time.
+
+The speaker takes one source at a time. While this board's Snapcast group
+plays, connect it (retrying, since a phone may hold it - then the phone wins).
+After IDLE seconds of silence, disconnect it again.
+"""
+import json
+import socket
+import subprocess
+import time
+
+SERVER = ("shallowthought.tinker.haus", 1705)
+IDLE = 120
+POLL = 2
+RETRY = 30
+
+mac = open("/data/bt-sink.mac").read().strip()
+client = socket.gethostname() + "-bt"  # snapclient-bt's --hostID
+
+
+def playing():
+    """True while this client's group is unmuted on a playing stream."""
+    with socket.create_connection(SERVER, timeout=5) as s:
+        s.sendall(b'{"id":1,"jsonrpc":"2.0","method":"Server.GetStatus"}\r\n')
+        f = s.makefile("rb")
+        while True:
+            line = f.readline()
+            if not line:
+                return False
+            msg = json.loads(line)
+            if msg.get("id") == 1:  # skip notifications that arrive first
+                break
+    server = msg["result"]["server"]
+    status = {st["id"]: st["status"] for st in server["streams"]}
+    for g in server["groups"]:
+        if any(c["id"] == client for c in g["clients"]):
+            return not g["muted"] and status.get(g["stream_id"]) == "playing"
+    return False
+
+
+def bluetoothctl(*args):
+    return subprocess.run(["bluetoothctl", *args], capture_output=True, text=True, timeout=30).stdout
+
+
+last_play = last_try = 0.0
+while True:
+    try:
+        play = playing()
+    except (OSError, ValueError, KeyError):
+        play = False  # server away: treat as silence
+    now = time.monotonic()
+    if play:
+        last_play = now
+    connected = "Connected: yes" in bluetoothctl("info", mac)
+    if play and not connected and now - last_try >= RETRY:
+        last_try = now
+        bluetoothctl("connect", mac)
+    elif connected and not play and now - last_play >= IDLE:
+        bluetoothctl("disconnect", mac)
+    time.sleep(POLL)
