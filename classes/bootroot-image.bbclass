@@ -66,7 +66,7 @@ IMAGE_CMD:boot() {
 addtask do_populate_mountpoints after do_rootfs before do_image_root do_image_boot
 
 do_image_root[depends] += "e2fsprogs-native:do_populate_sysroot"
-do_image_boot[depends] += "e2fsprogs-native:do_populate_sysroot"
+do_image_boot[depends] += "e2fsprogs-native:do_populate_sysroot dosfstools-native:do_populate_sysroot mtools-native:do_populate_sysroot"
 # IMAGE_CMD:boot copies config.txt, cmdline.txt, the firmware and the kernel out
 # of DEPLOY_DIR_IMAGE, which no task hash sees. Without these, a config.txt-only
 # change (an RPI_EXTRA_CONFIG line) left boot.vfat as it was and the bundle
