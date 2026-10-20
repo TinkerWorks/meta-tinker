@@ -22,7 +22,10 @@ UNPACKDIR = "${S}"
 
 RDEPENDS:${PN} = "bluez5 bluealsa snapclient python3-core python3-json"
 
-inherit systemd allarch
+inherit systemd allarch useradd
+
+USERADD_PACKAGES = "${PN}"
+USERADD_PARAM:${PN} = "--system --no-create-home --home-dir /nonexistent --shell /sbin/nologin --groups audio bt-sink"
 
 SYSTEMD_SERVICE:${PN} = "bt-sink-link.service snapclient-bt.service"
 SYSTEMD_AUTO_ENABLE = "enable"
