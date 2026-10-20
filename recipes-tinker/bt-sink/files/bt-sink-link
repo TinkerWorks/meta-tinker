@@ -17,7 +17,7 @@ POLL = 2
 RETRY = 30
 
 mac = open("/data/bt-sink.mac").read().strip()
-client = socket.gethostname() + "-bt"  # snapclient-bt's --hostID
+client = open("/sys/class/net/eth0/address").read().strip() + "-bt"  # snapclient-bt's --hostID; panels are all "localhost"
 
 
 def playing():

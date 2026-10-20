@@ -9,9 +9,6 @@ Description=Snapcast client (multiroom audio from shallowthought)
 After=network-online.target sound.target
 Wants=network-online.target
 RequiresMountsFor=/data
-# The voice HAT. Boards without it (panels, pulling snapclient in for bt-sink)
-# leave this unit inert.
-ConditionPathExists=/proc/asound/sndrpigooglevoi
 
 [Service]
 ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /data/device-mac 2>/dev/null || cat /sys/class/net/eth0/address)" -s sysdefault:CARD=sndrpigooglevoi --logsink system tcp://shallowthought.tinker.haus:1704'

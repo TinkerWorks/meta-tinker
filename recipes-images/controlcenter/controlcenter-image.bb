@@ -22,6 +22,13 @@ IMAGE_INSTALL:append = " panel "
 # a panel only sends.
 IMAGE_INSTALL:append = " bt-sink "
 BAD_RECOMMENDATIONS += "bluealsa-aplay"
+# bt-sink pulls in snapclient, whose own unit plays to the voice HAT. Panels
+# have no HAT, but the distro-wide overlay still gives them its card, so that
+# unit would run and show up as a phantom player. Leave it disabled here.
+disable_hat_snapclient() {
+    rm -f ${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants/snapclient.service
+}
+ROOTFS_POSTPROCESS_COMMAND:append = " disable_hat_snapclient;"
 
 QB_MEM = '${@bb.utils.contains("DISTRO_FEATURES", "opengl", "-m 512", "-m 256", d)}'
 
