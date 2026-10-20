@@ -5,6 +5,6 @@
 if [ "$(cat /data/bt-speaker.mode 2>/dev/null)" = house ]; then
     pcm=snapcast_house
 else
-    pcm=sysdefault:CARD=sndrpigooglevoi
+    pcm=hat  # the HAT, through its calibration (hat-eq)
 fi
 exec /usr/bin/bluealsa-aplay -S --pcm="$pcm"

@@ -8,6 +8,8 @@ IMAGE_INSTALL:append = " tinkersensors "
 
 # Multiroom audio from the snapserver on shallowthought.
 IMAGE_INSTALL:append = " snapclient "
+# The ALSA device "hat" snapclient and bt-aplay play to (see hat-eq.bb).
+IMAGE_INSTALL:append = " hat-eq "
 
 IMAGE_INSTALL:append = " alsa-utils "
 IMAGE_INSTALL:append = " git "

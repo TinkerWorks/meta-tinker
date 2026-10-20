@@ -11,7 +11,7 @@ Wants=network-online.target
 RequiresMountsFor=/data
 
 [Service]
-ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /data/device-mac 2>/dev/null || cat /sys/class/net/eth0/address)" -s sysdefault:CARD=sndrpigooglevoi --logsink system tcp://shallowthought.tinker.haus:1704'
+ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /data/device-mac 2>/dev/null || cat /sys/class/net/eth0/address)" -s hat --logsink system tcp://shallowthought.tinker.haus:1704'
 DynamicUser=yes
 SupplementaryGroups=audio
 Restart=always
