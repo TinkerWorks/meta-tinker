@@ -5,6 +5,11 @@ to play, so it stays free for phones the rest of the time.
 The speaker takes one source at a time. While this board's Snapcast group
 plays, connect it (retrying, since a phone may hold it - then the phone wins).
 After IDLE seconds of silence, disconnect it again.
+
+snapclient-bt exits when its PCM cannot open, which would take the player out
+of Music Assistant while the speaker is away - and nothing could start
+playback to bring it back. So it plays to /run/bt-sink.pcm: BlueALSA while
+the speaker is connected, ALSA's null device otherwise, restarted on change.
 """
 import json
 import socket
@@ -44,7 +49,14 @@ def bluetoothctl(*args):
     return subprocess.run(["bluetoothctl", *args], capture_output=True, text=True, timeout=30).stdout
 
 
+def sink(connected):
+    with open("/run/bt-sink.pcm", "w") as f:
+        f.write(f"bluealsa:DEV={mac},PROFILE=a2dp" if connected else "null")
+    subprocess.run(["systemctl", "restart", "snapclient-bt"])
+
+
 last_play = last_try = 0.0
+was_connected = None
 while True:
     try:
         play = playing()
@@ -54,6 +66,9 @@ while True:
     if play:
         last_play = now
     connected = "Connected: yes" in bluetoothctl("info", mac)
+    if connected != was_connected:
+        sink(connected)
+        was_connected = connected
     if play and not connected and now - last_try >= RETRY:
         last_try = now
         bluetoothctl("connect", mac)

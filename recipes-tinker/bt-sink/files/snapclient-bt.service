@@ -2,8 +2,8 @@
 # /data/bt-sink.mac (written once, when the speaker is paired). Its ID is
 # <eth0 MAC>-bt (panels are all "localhost"), so Music Assistant lists it as
 # its own player. bt-sink-link connects the speaker while this client's group
-# plays; until then the BlueALSA PCM does not open and snapclient keeps
-# retrying.
+# plays and points this client at it; until then it plays
+# to ALSA's null device.
 [Unit]
 Description=Snapcast client playing to the paired Bluetooth speaker
 ConditionPathExists=/data/bt-sink.mac
@@ -12,7 +12,7 @@ Wants=network-online.target bluealsa.service
 RequiresMountsFor=/data
 
 [Service]
-ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /sys/class/net/eth0/address)-bt" -s "bluealsa:DEV=$$(cat /data/bt-sink.mac),PROFILE=a2dp" --logsink system tcp://shallowthought.tinker.haus:1704'
+ExecStart=/bin/sh -c 'exec /usr/bin/snapclient --hostID "$$(cat /sys/class/net/eth0/address)-bt" -s "$$(cat /run/bt-sink.pcm 2>/dev/null || echo null)" --logsink system tcp://shallowthought.tinker.haus:1704'
 # A real user in audio: BlueALSA's D-Bus policy admits root and group audio,
 # and dbus-daemon does not see a DynamicUser's SupplementaryGroups.
 User=bt-sink
