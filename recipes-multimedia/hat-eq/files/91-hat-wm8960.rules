@@ -1,0 +1,4 @@
+# RaspiAudio ULTRA: the mixer state measured on hub-test (speakers on, mic
+# gain below clipping). Same event as 90-alsa-restore, so it runs after
+# that one's alsactl init (DAC and speaker -20 dB, capture +12 dB) and wins.
+ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{id}=="wm8960soundcard", RUN+="/usr/sbin/alsactl --file /usr/share/hat-eq/wm8960.state restore wm8960soundcard"

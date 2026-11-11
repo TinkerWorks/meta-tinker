@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Calibrate this hub's HAT speakers and save the result to /data.
+
+    hat-calibrate                # measure, write /data/hat-eq.conf, apply
+    hat-calibrate --dry-run      # measure, print only
+    hat-calibrate --cut 350 --lo-f 250 --notch 800:-6
+    hat-calibrate --remove       # back to plain
+    hat-calibrate --channel left # one speaker, print only
+
+Plays a 20 Hz - 2 kHz log sweep straight to the HAT (players stopped, every
+other Snapcast client muted, so the measurement is the bare speaker), one
+speaker at a time, and records it with the HAT's own mics. Per speaker it
+prints level and distortion (harmonics vs fundamental) per band and a
+verdict: ok, BROKEN (distorts even at 500-1000 Hz, where these speakers are
+at their best - a torn cone or rubbing coil, which no EQ fixes) or NO SIGNAL
+(dead mic, or nothing playing). The good speakers then give:
+  cut    - lowest frequency from which the speaker plays the tone rather than
+           its harmonics (distortion < 100 %) at a useful level (within 24 dB
+           of its loudest); everything below is removed.
+  lo-f   - virtual bass (caps SpiceX2): bass below lo-f is turned into
+           harmonics around 2 x lo-f, placed where the speaker is clean.
+  notch  - the biggest resonance above the cut (a peak over the response
+           around it, not the natural roll-off), flattened.
+Any of the three can be forced by hand instead. Broken or silent speakers
+are left out; with none left nothing is saved. The result is /data/hat-eq.conf, which the ALSA device "hat" loads (60-hat.conf),
+so Snapcast, Music Assistant and phones over Bluetooth all get it.
+"""
+import argparse
+import datetime
+import json
+import re
+import socket
+import subprocess
+import sys
+import wave
+
+import numpy as np
+
+FS = 48000
+F0, F1, T = 20.0, 2000.0, 60.0   # sweep
+LEAD = 2.0                        # recording starts this long before the sweep
+EQ10 = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]  # caps Eq10X2 bands
+PLAYERS = ["snapclient", "bluealsa-aplay"]
+PCM = "hat_card"  # the detected HAT without calibration (hat-detect)
+CONF = "/data/hat-eq.conf"
+SNAPSERVER = ("shallowthought.tinker.haus", 1705)  # JSON-RPC, next to the stream port
+
+
+def card():
+    try:
+        return re.search(r'CARD=(\w+)', open("/run/hat-card.conf").read()).group(1)
+    except (OSError, AttributeError):
+        return "unknown"
+
+
+def sweep(channel):
+    t = np.arange(int(T * FS)) / FS
+    k = np.log(F1 / F0)
+    x = 0.5 * np.sin(2 * np.pi * F0 * T / k * (np.exp(t / T * k) - 1))
+    x = x[:, None] * {"left": [1, 0], "right": [0, 1]}[channel]
+    with wave.open("/run/hat-sweep.wav", "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(FS)
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+def measure(channel):
+    sweep(channel)
+    rec = subprocess.Popen(["arecord", "-q", "-D", PCM, "-f", "S16_LE", "-r", str(FS), "-c", "2",
+                            "-d", str(int(T + LEAD + 4)), "/run/hat-rec.wav"])
+    subprocess.run(["sleep", str(LEAD)])
+    subprocess.run(["aplay", "-q", "-D", PCM, "/run/hat-sweep.wav"])
+    rec.wait()
+    with wave.open("/run/hat-rec.wav") as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), "<i2").reshape(-1, w.getnchannels())
+    subprocess.run(["rm", "-f", "/run/hat-rec.wav", "/run/hat-sweep.wav"])
+    return x[:, np.argmax(x.std(0))].astype(float) / 32768
+
+
+class Quiet:
+    """Stop this hub's players and mute every other Snapcast client while the
+    sweep runs; put it all back after. A snapserver that is down costs the
+    muting only, not the calibration."""
+    def __enter__(self):
+        # only the players that were running come back: bt-aplay is off on
+        # purpose on some hubs
+        self.players = [p for p in PLAYERS if subprocess.run(["systemctl", "is-active", "-q", p]).returncode == 0]
+        subprocess.run(["systemctl", "stop"] + PLAYERS)
+        self.muted = []
+        try:
+            me = open("/data/device-mac").read().strip()
+            self.s = socket.create_connection(SNAPSERVER, timeout=5)
+            self.f = self.s.makefile()
+            for g in self.rpc("Server.GetStatus")["server"]["groups"]:
+                for c in g["clients"]:
+                    v = c["config"]["volume"]
+                    if c["id"] != me and not v["muted"]:
+                        self.rpc("Client.SetVolume", {"id": c["id"], "volume": {"muted": True, "percent": v["percent"]}})
+                        self.muted.append((c["id"], v["percent"]))
+        except (OSError, KeyError, ValueError) as e:
+            print(f"snapserver: {e}; sweeping with the others unmuted", file=sys.stderr)
+        return self
+
+    def __exit__(self, *_):
+        for cid, pct in self.muted:
+            try:
+                self.rpc("Client.SetVolume", {"id": cid, "volume": {"muted": False, "percent": pct}})
+            except (OSError, KeyError, ValueError):
+                pass
+        if self.players:
+            subprocess.run(["systemctl", "start"] + self.players)
+
+    def rpc(self, method, params=None):
+        self.s.sendall((json.dumps({"id": 1, "jsonrpc": "2.0", "method": method, "params": params or {}}) + "\r\n").encode())
+        while True:
+            r = json.loads(self.f.readline())
+            if r.get("id") == 1:
+                return r["result"]
+
+
+def analyse(x):
+    """Per sweep frequency: (f, level dB re the loudest, harmonics/fundamental %),
+    and the loudest level in dBFS at the mic."""
+    win, hop = 4096, 1024
+    fr = np.fft.rfftfreq(win, 1 / FS)
+    hann = np.hanning(win)
+    out = []
+    for i in range(0, len(x) - win, hop):
+        t = (i + win / 2) / FS - LEAD
+        if not 0.5 < t < T - 0.5:
+            continue
+        f = F0 * (F1 / F0) ** (t / T)
+        s = np.abs(np.fft.rfft(x[i:i + win] * hann)) ** 2
+        e = lambda lo, hi: s[(fr >= lo) & (fr <= hi)].sum()
+        fund = e(f * .9, f * 1.1) + 1e-12
+        harm = sum(e(n * f * .95, n * f * 1.05) for n in range(2, 8) if n * f < FS / 2)
+        out.append((f, 10 * np.log10(fund), 100 * np.sqrt(harm / fund)))
+    r = np.array(out)
+    ref = np.percentile(r[:, 1], 95)
+    r[:, 1] -= ref
+    return r, ref - 10 * np.log10((hann ** 2).sum() * win / 2)
+
+
+def verdict(r, loudest):
+    if loudest < -40:  # working speakers measured -12..-20; dead mics read zeros
+        return "NO SIGNAL"
+    mid = (r[:, 0] >= 500) & (r[:, 0] < 1000)
+    # good speakers measured 16-25 % here, the two broken ones 90-94 %
+    return "BROKEN" if np.median(r[mid, 2]) > 60 else "ok"
+
+
+def derive(rs):
+    """Calibration for the good speakers together: their mean level and the
+    worse one's distortion, since one filter serves both."""
+    r = np.column_stack([rs[0][:, 0], np.mean([x[:, 1] for x in rs], 0), np.max([x[:, 2] for x in rs], 0)])
+    # smooth over ~1/6 octave so one bad frame does not move the cut
+    lf = np.log2(r[:, 0])
+    thd = np.array([np.median(r[np.abs(lf - v) < 1 / 12, 2]) for v in lf])
+    lvl = np.array([np.median(r[np.abs(lf - v) < 1 / 12, 1]) for v in lf])
+    def first_ok(limit):
+        # first frequency from which the next half octave all stays under the
+        # distortion limit and within 24 dB of the loudest; a lone rattle higher
+        # up (kitchen: 1.2 kHz) must not count, and a clean but inaudible
+        # speaker (ULTRA: -53 dB at 50 Hz) is not playing that bass either
+        for i, v in enumerate(lf):
+            m = (lf >= v) & (lf < v + 0.5)
+            if (thd[m] < limit).all() and (lvl[m] > -24).all():
+                return r[i, 0]
+        return F1
+    cut = first_ok(100)
+    clean = first_ok(50)
+    lo_f = float(np.clip(clean / 2, 50, 400))
+    # resonance: level over the median of the octave around it, so a smooth
+    # roll-off (ULTRA) is no peak; sweep end is unreliable
+    trend = np.array([np.median(lvl[np.abs(lf - v) < 0.5]) for v in lf])
+    above = (r[:, 0] > cut) & (r[:, 0] < 0.8 * F1)
+    excess = np.where(above, lvl - trend, -1e9)
+    peak = np.argmax(excess)
+    notch = (round(r[peak, 0]), -round(min(excess[peak], 12))) if excess[peak] > 3 else None
+    return round(cut), round(lo_f), notch
+
+
+def report(meas):
+    """meas: {channel: (r, loudest, verdict)} - one column pair per speaker."""
+    edges = [20, 40, 80, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000]
+    chans = list(meas)
+    print("  " + " " * 11 + "".join(f"  {c:>19}" for c in chans))
+    print("    band Hz  " + "  level dB  distort %" * len(chans))
+    for lo, hi in zip(edges, edges[1:]):
+        row = ""
+        for c in chans:
+            r = meas[c][0]
+            m = (r[:, 0] >= lo) & (r[:, 0] < hi)
+            row += f"  {np.median(r[m, 1]):8.1f}  {np.median(r[m, 2]):8.0f}%" if m.any() else " " * 21
+        print(f"  {lo:5}-{hi:<5}{row}")
+    print("  loudest at mic" + "".join(f"  {meas[c][1]:13.1f} dBFS" for c in chans))
+    print("  verdict       " + "".join(f"  {meas[c][2]:>18}" for c in chans))
+
+
+def header(note):
+    return f"# hat-calibrate {datetime.date.today()}, {note}\n# card {card()}\n"
+
+
+def conf(cut, lo_f, notch, note):
+    gains = " ".join("-48" if b < cut * 0.8 else "0" for b in EQ10)
+    plugins = [
+        f"""{{
+            label SpiceX2
+            input {{ controls [ {lo_f} 0.5 1.0 0 1000 0 0 ] }}
+        }}""",
+        f"""{{
+            label Eq10X2
+            input {{ controls [ {gains} ] }}
+        }}"""]
+    if notch:
+        plugins.append(f"""{{
+            label Eq4p
+            policy duplicate
+            input {{ controls [ 1 {notch[0]} 0.65 {notch[1]}  -1 1000 0.5 0  -1 1000 0.5 0  -1 1000 0.5 0 ] }}
+        }}""")
+    return header(note) + f"""# cut {cut} Hz, virtual bass from {lo_f} Hz, notch {f"{notch[0]} Hz {notch[1]} dB" if notch else "none"}.
+# Loaded by /etc/alsa/conf.d/60-hat.conf (meta-tinker hat-eq).
+pcm.!hat {{
+    type plug
+    slave.pcm {{
+        type ladspa
+        slave.pcm "hat_card"
+        path "/usr/lib/ladspa"
+        plugins [ {" ".join(plugins)} ]
+    }}
+}}
+"""
+
+
+def save(text):
+    with open(CONF, "w") as f:
+        f.write(text)
+    subprocess.run(["systemctl", "try-restart"] + PLAYERS)
+
+
+def main():
+    global PCM
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--cut", type=int, help="Hz; skip measuring it")
+    ap.add_argument("--lo-f", type=int, help="Hz; virtual bass corner")
+    ap.add_argument("--notch", help="Hz:dB, e.g. 800:-6, or 'none'")
+    ap.add_argument("--channel", choices=["left", "right"],
+                    help="sweep this speaker only (implies --dry-run)")
+    ap.add_argument("--pcm", default=PCM, help="ALSA device to sweep and record (default %(default)s)")
+    ap.add_argument("--dry-run", action="store_true", help="print, write nothing")
+    ap.add_argument("--remove", action="store_true", help="delete the calibration")
+    a = ap.parse_args()
+    PCM = a.pcm
+
+    if a.remove:
+        subprocess.run(["rm", "-f", CONF])
+        subprocess.run(["systemctl", "try-restart"] + PLAYERS)
+        print("calibration removed, plain HAT output")
+        return
+    notch = None if a.notch in (None, "none") else tuple(int(v) for v in a.notch.split(":"))
+    if a.cut and a.lo_f and a.notch:
+        cut, lo_f, note = a.cut, a.lo_f, "set by hand"
+    else:
+        chans = [a.channel] if a.channel else ["left", "right"]
+        meas = {}
+        with Quiet():
+            for c in chans:
+                print(f"measuring {c} speaker (~70 s, it plays a sweep)", file=sys.stderr)
+                x = measure(c)
+                if x.std() < 1e-4:  # dead mic reads zeros
+                    meas[c] = (np.array([[F0, 0, 0], [F1, 0, 0]]), -185.0, "NO SIGNAL")
+                    continue
+                r, loudest = analyse(x)
+                meas[c] = (r, loudest, verdict(r, loudest))
+        report(meas)
+        verdicts = ", ".join(f"{c} {m[2]}" for c, m in meas.items())
+        good = [m[0] for m in meas.values() if m[2] == "ok"]
+        if not good:
+            sys.exit(f"no speaker measured ok ({verdicts}), nothing saved")
+        m_cut, m_lo_f, m_notch = derive(good)
+        left_out = [c for c, m in meas.items() if m[2] != "ok"]
+        cut, lo_f = a.cut or m_cut, a.lo_f or m_lo_f
+        notch = notch if a.notch else m_notch
+        note = "measured" + (" with overrides" if a.cut or a.lo_f or a.notch else "")
+        if left_out:
+            note += f", left out: {', '.join(f'{c} {meas[c][2]}' for c in left_out)}"
+    text = conf(cut, lo_f, notch, note)
+    print(text)
+    if a.dry_run or a.channel:
+        return
+    save(text)
+    print(f"saved {CONF}, players restarted")
+
+
+if __name__ == "__main__":
+    main()

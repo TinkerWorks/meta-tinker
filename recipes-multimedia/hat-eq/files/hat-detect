@@ -1,0 +1,26 @@
+#!/bin/sh
+# Load the overlay for whichever audio HAT is fitted, so one image runs both.
+# config.txt cannot choose: both overlays claim the same I2S, and the voice
+# HAT's has no probe (it "succeeds" with nothing fitted), so it would win.
+#   WM8960 answering on I2C 0x1a: RaspiAudio ULTRA - its overlay (its mixer
+#     state comes from 91-hat-wm8960.rules, once the card shows up).
+#   anything else: Google voice HAT / RaspiAudio MIC+ (no I2C, no ID).
+# /run/hat-card.conf points the ALSA device hat_card (60-hat.conf) at it.
+set -e
+ov=/sys/kernel/config/device-tree/overlays
+
+load() {
+    [ -d $ov/$1 ] && return
+    mkdir $ov/$1
+    cat /boot/overlays/$1.dtbo > $ov/$1/dtbo
+}
+
+if i2cdetect -y 1 0x1a 0x1a | grep -q ' 1a'; then
+    load wm8960-soundcard
+    card=wm8960soundcard
+else
+    load googlevoicehat-soundcard
+    card=sndrpigooglevoi
+fi
+printf 'pcm.!hat_card {\n    type plug\n    slave.pcm "hw:CARD=%s"\n}\n' $card > /run/hat-card.conf
+echo "hat: $card"

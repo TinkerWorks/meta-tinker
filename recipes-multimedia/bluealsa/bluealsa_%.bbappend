@@ -4,5 +4,5 @@ PACKAGECONFIG:append = " aac"
 SYSTEMD_BLUEALSA_ARGS = "-S -p a2dp-sink"
 # Same card snapclient plays to. Neither mixes: whichever starts first holds the
 # card until its stream stops, and the other waits.
-SYSTEMD_BLUEALSA_APLAY_ARGS = "-S --pcm=sysdefault:CARD=sndrpigooglevoi"
+SYSTEMD_BLUEALSA_APLAY_ARGS = "-S --pcm=hat"
 SYSTEMD_AUTO_ENABLE:${PN}-aplay = "enable"

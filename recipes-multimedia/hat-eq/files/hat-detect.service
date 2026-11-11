@@ -1,0 +1,13 @@
+[Unit]
+Description=Load the audio HAT's overlay (voice HAT or RaspiAudio ULTRA)
+After=systemd-modules-load.service
+Before=snapclient.service bluealsa-aplay.service
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/hat-detect
+
+[Install]
+WantedBy=multi-user.target
