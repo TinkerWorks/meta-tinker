@@ -36,7 +36,7 @@ Before=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=-/bin/sh -c '[ -s /data/hostname ] && hostname -F /data/hostname'
+ExecStart=-/bin/sh -c '[ -s /data/hostname ] && hostname "$$(cat /data/hostname)"'
 
 [Install]
 WantedBy=sysinit.target
