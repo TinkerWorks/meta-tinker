@@ -3,6 +3,7 @@
 # A hard kill leaves Singleton* behind and chromium then refuses to start.
 # GPU rasterization: Chromium's blocklist keeps the Pi's V3D on CPU raster,
 # which pegged the renderer's raster threads on a busy HA dashboard.
+# DevTools on 127.0.0.1:9222 only: profile through ssh -L 9222:localhost:9222.
 rm -rf "$HOME/.config/chromium/Singleton"*
 exec dbus-run-session -- /usr/bin/chromium \
     https://homeassistant.tinker.haus \
@@ -14,5 +15,6 @@ exec dbus-run-session -- /usr/bin/chromium \
     --disable-features=TranslateUI \
     --enable-features=OverlayScrollbar \
     --enable-gpu-rasterization --ignore-gpu-blocklist \
+    --remote-debugging-port=9222 \
     --disk-cache-dir=/tmp/chromium-cache \
     --password-store=basic
