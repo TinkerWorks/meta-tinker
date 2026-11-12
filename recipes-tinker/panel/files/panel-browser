@@ -1,6 +1,8 @@
 #!/bin/sh
 # Chromium on Wayland, launched by Weston's kiosk shell (see weston.ini).
 # A hard kill leaves Singleton* behind and chromium then refuses to start.
+# GPU rasterization: Chromium's blocklist keeps the Pi's V3D on CPU raster,
+# which pegged the renderer's raster threads on a busy HA dashboard.
 rm -rf "$HOME/.config/chromium/Singleton"*
 exec dbus-run-session -- /usr/bin/chromium \
     https://homeassistant.tinker.haus \
@@ -11,5 +13,6 @@ exec dbus-run-session -- /usr/bin/chromium \
     --disable-infobars \
     --disable-features=TranslateUI \
     --enable-features=OverlayScrollbar \
+    --enable-gpu-rasterization --ignore-gpu-blocklist \
     --disk-cache-dir=/tmp/chromium-cache \
     --password-store=basic
