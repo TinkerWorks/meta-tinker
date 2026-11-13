@@ -1,0 +1,5 @@
+# PAM for Weston's VNC backend. It only listens on 127.0.0.1 (panel-session),
+# so whoever can connect already holds root over ssh: no second password.
+# The viewer still asks for one; user "panel", any password.
+auth     required pam_permit.so
+account  required pam_permit.so

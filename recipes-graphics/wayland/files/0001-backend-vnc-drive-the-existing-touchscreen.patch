@@ -1,0 +1,152 @@
+From: Alexandru-Sever Horin <alex.sever.h@tinker.works>
+Subject: [PATCH] backend-vnc: drive the existing seat's touchscreen
+
+kiosk-shell handles one seat only ("multiple seats detected") and ignores
+input from the seat the VNC backend creates per client, so a VNC output
+mirroring a kiosk could be watched but not used. When a seat with a
+touchscreen exists, send the left button there as a finger and add the
+keyboard to that seat. A pointer would make the DRM backend draw a cursor,
+which asserts in drm_output_find_plane_for_view without a cursor buffer.
+
+Upstream-Status: Inappropriate [kiosk-shell specific]
+---
+--- a/libweston/backend-vnc/vnc.c	2024-10-21 16:22:27.000000000 +0300
++++ b/libweston/backend-vnc/vnc.c	2026-11-13 06:59:22.342703191 +0200
+@@ -100,6 +100,10 @@
+ 	struct weston_seat *seat;
+ 	struct nvnc_client *client;
+ 
++	/* Set when the client drives an existing seat's touchscreen. */
++	struct weston_touch_device *touch;
++	bool touch_down;
++
+ 	enum nvnc_button_mask last_button_mask;
+ 	struct wl_list link;
+ };
+@@ -413,6 +417,53 @@
+ 	return true;
+ }
+ 
++/* Outside the 0-9 slots a real touchscreen uses. */
++#define VNC_TOUCH_ID 64
++
++/*
++ * The left button as a finger on the seat's touchscreen, at the same spot of
++ * the output the VNC output mirrors (the first other output).
++ */
++static void
++vnc_touch_event(struct vnc_peer *peer, uint16_t x, uint16_t y,
++		enum nvnc_button_mask button_mask)
++{
++	struct weston_output *target = &peer->backend->output->base;
++	struct weston_output *o;
++	struct weston_coord_global pos;
++	struct weston_point2d_device_normalized norm;
++	struct timespec time;
++	bool down = button_mask & NVNC_BUTTON_LEFT;
++
++	wl_list_for_each(o, &peer->backend->compositor->output_list, link) {
++		if (o != &peer->backend->output->base) {
++			target = o;
++			break;
++		}
++	}
++	pos = weston_coord_global_from_output_point(MIN(x, target->width - 1),
++						    MIN(y, target->height - 1),
++						    target);
++	weston_compositor_get_time(&time);
++
++	/* A touchscreen that can be calibrated also wants device-normalized
++	 * coordinates; the VNC output has the panel's size and no rotation. */
++	norm.x = (double)MIN(x, target->width - 1) / target->width;
++	norm.y = (double)MIN(y, target->height - 1) / target->height;
++
++	if (down)
++		notify_touch_normalized(peer->touch, &time, VNC_TOUCH_ID, &pos,
++					peer->touch->ops ? &norm : NULL,
++					peer->touch_down ? WL_TOUCH_MOTION : WL_TOUCH_DOWN);
++	else if (peer->touch_down)
++		notify_touch(peer->touch, &time, VNC_TOUCH_ID, NULL, WL_TOUCH_UP);
++	else
++		return;
++
++	peer->touch_down = down;
++	notify_touch_frame(peer->touch);
++}
++
+ static void
+ vnc_pointer_event(struct nvnc_client *client, uint16_t x, uint16_t y,
+ 		  enum nvnc_button_mask button_mask)
+@@ -422,6 +473,11 @@
+ 	struct timespec time;
+ 	enum nvnc_button_mask changed_button_mask;
+ 
++	if (peer->touch) {
++		vnc_touch_event(peer, x, y, button_mask);
++		return;
++	}
++
+ 	weston_compositor_get_time(&time);
+ 
+ 	if (x < output->base.width && y < output->base.height) {
+@@ -492,9 +548,16 @@
+ 	struct vnc_output *output = peer->backend->output;
+ 
+ 	wl_list_remove(&peer->link);
+-	weston_seat_release_keyboard(peer->seat);
+-	weston_seat_release_pointer(peer->seat);
+-	weston_seat_release(peer->seat);
++	if (peer->touch) {
++		if (peer->touch_down)
++			vnc_touch_event(peer, 0, 0, 0);
++		weston_seat_release_keyboard(peer->seat);
++	} else {
++		weston_seat_release_keyboard(peer->seat);
++		weston_seat_release_pointer(peer->seat);
++		weston_seat_release(peer->seat);
++		free(peer->seat);
++	}
+ 	free(peer);
+ 	weston_log("VNC Client disconnected\n");
+ 
+@@ -752,6 +815,7 @@
+ 	struct vnc_backend *backend = nvnc_get_userdata(server);
+ 	struct vnc_output *output = backend->output;
+ 	struct vnc_peer *peer;
++	struct weston_seat *seat;
+ 	const char *seat_name = "VNC Client";
+ 
+ 	weston_log("New VNC client connected\n");
+@@ -759,10 +823,28 @@
+ 	peer = xzalloc(sizeof(*peer));
+ 	peer->client = client;
+ 	peer->backend = backend;
+-	peer->seat = xzalloc(sizeof(*peer->seat));
+-
+-	weston_seat_init(peer->seat, backend->compositor, seat_name);
+-	weston_seat_init_pointer(peer->seat);
++	/*
++	 * Drive an existing seat's touchscreen when there is one: shells such
++	 * as kiosk-shell handle a single seat and ignore input from a second
++	 * one. Touch rather than a pointer, which would make the DRM backend
++	 * draw a cursor on the panel (and assert without a cursor buffer).
++	 */
++	wl_list_for_each(seat, &backend->compositor->seat_list, link) {
++		struct weston_touch *touch = weston_seat_get_touch(seat);
++
++		if (touch && !wl_list_empty(&touch->device_list)) {
++			peer->seat = seat;
++			peer->touch = container_of(touch->device_list.next,
++						   struct weston_touch_device,
++						   link);
++			break;
++		}
++	}
++	if (!peer->seat) {
++		peer->seat = xzalloc(sizeof(*peer->seat));
++		weston_seat_init(peer->seat, backend->compositor, seat_name);
++		weston_seat_init_pointer(peer->seat);
++	}
+ 	weston_seat_init_keyboard(peer->seat, backend->xkb_keymap);
+ 
+ 	if (wl_list_empty(&output->peers))

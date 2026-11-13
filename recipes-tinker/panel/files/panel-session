@@ -3,4 +3,11 @@
 # Weston's own idle blanking is off (--idle-time=0): panel-agent switches the
 # backlight instead, because Home Assistant must be able to wake the screen
 # and Weston offers no way to do that from outside.
-exec /usr/bin/weston --config=/etc/panel/weston.ini --idle-time=0
+#
+# The vnc backend mirrors the panel (weston.ini [output] vnc) for remote admin:
+#   ssh -L 5900:127.0.0.1:5900 root@panel-entrance.tinker.haus
+#   vncviewer localhost:5900        # user panel, any password
+# Bound to 127.0.0.1 and without TLS: ssh is the transport and the login.
+exec /usr/bin/weston --config=/etc/panel/weston.ini --idle-time=0 \
+    --backends=drm,vnc --address=127.0.0.1 --port=5900 \
+    --disable-transport-layer-security
