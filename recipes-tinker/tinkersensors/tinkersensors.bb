@@ -11,7 +11,7 @@ SRC_URI = "git://shallowthought.tinker.haus/git/tinkersensors/build;protocol=ssh
            git://github.com/esphome/noise-c.git;protocol=https;nobranch=1;destsuffix=generated/noise-c;name=noise \
            file://Makefile \
            file://tinkersensors.service"
-SRCREV_build = "5a97d895cf07d91529c9b93f0451892571ec21f8"
+SRCREV_build = "8010d82207999239cb8d70a2aae2b90e48d66059"
 SRCREV_FORMAT = "build_noise"
 SRCREV_noise = "62c2fdca7a874ea898761147bb062ca1cde9f36d"
 NOISE_C_LICENSE_MD5 = "36eed19d96bc4c24256ca884a8af5ad9"
