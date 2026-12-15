@@ -1,0 +1,1 @@
+TinkerDistro: build/conf from meta-tinker. Secrets: ~/.config/tinkerdistro/secrets.conf

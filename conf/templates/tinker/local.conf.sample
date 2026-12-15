@@ -1,0 +1,33 @@
+# TinkerDistro build settings. Created from meta-tinker/conf/templates/tinker:
+#   TEMPLATECONF=$PWD/meta-tinker/conf/templates/tinker source poky/oe-init-build-env build
+# Pick the board per command: MACHINE=raspberrypi0-wifi (hubs, DISTRO=poky-tinker)
+# or MACHINE=raspberrypi4-64 (panels, DISTRO=poky-tinker-gui).
+MACHINE ??= "raspberrypi0-wifi"
+DISTRO ?= "poky-tinker"
+
+EXTRA_IMAGE_FEATURES ?= "allow-empty-password empty-root-password allow-root-login post-install-logging"
+USER_CLASSES ?= "buildstats"
+PATCHRESOLVE = "noop"
+
+BB_DISKMON_DIRS ??= "\
+    STOPTASKS,${TMPDIR},1G,100K \
+    STOPTASKS,${DL_DIR},1G,100K \
+    STOPTASKS,${SSTATE_DIR},1G,100K \
+    STOPTASKS,/tmp,100M,100K \
+    HALT,${TMPDIR},100M,1K \
+    HALT,${DL_DIR},100M,1K \
+    HALT,${SSTATE_DIR},100M,1K \
+    HALT,/tmp,10M,1K"
+
+# Tuned on the 60 GB build laptop (clang and chromium are the memory peaks).
+BB_NUMBER_THREADS ?= "6"
+PARALLEL_MAKE ?= "-j 6"
+PARALLEL_MAKE:pn-rust-llvm = "-j 4"
+PARALLEL_MAKE:pn-chromium-x11 = "-j 10"
+BB_PRESSURE_MAX_MEMORY = "5000"
+
+CONF_VERSION = "2"
+
+# Secrets stay outside git: TINKERSENSORS_API_KEY and the RAUC_KEY_FILE,
+# RAUC_CERT_FILE, RAUC_KEYRING_FILE paths (README, "Signing keys").
+include ${HOME}/.config/tinkerdistro/secrets.conf
