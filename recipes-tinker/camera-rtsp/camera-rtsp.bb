@@ -28,8 +28,7 @@ inherit systemd pkgconfig
 SYSTEMD_SERVICE:${PN} = "camera-rtsp.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 do_compile() {
     ${CC} ${CFLAGS} ${LDFLAGS} ${UNPACKDIR}/camera-rtsp.c -o camera-rtsp \

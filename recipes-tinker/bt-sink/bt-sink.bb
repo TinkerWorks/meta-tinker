@@ -17,8 +17,7 @@ SRC_URI = "file://bt-sink-link \
            file://bluetooth-pairings.conf \
            file://bt-speaker-tmpfiles.conf"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "bluez5 bluealsa snapclient python3-core python3-json"
 

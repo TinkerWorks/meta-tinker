@@ -8,7 +8,6 @@ LIC_FILES_CHKSUM = "file://LICENSE;md5=7702f203b58979ebbc31bfaeb44f219c"
 SRC_URI = "git://github.com/badaix/snapcast.git;protocol=https;nobranch=1;tag=v${PV}"
 SRCREV = "f12373479243e93a97237592d6a3703539ec41d5"
 
-S = "${WORKDIR}/git"
 
 DEPENDS = "boost alsa-lib flac libvorbis libogg libopus expat"
 

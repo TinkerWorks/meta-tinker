@@ -17,8 +17,7 @@ inherit systemd
 SYSTEMD_SERVICE:${PN} = "camera-stream.service"
 SYSTEMD_AUTO_ENABLE = "enable"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 do_install() {
     install -d ${D}${systemd_system_unitdir}

@@ -16,8 +16,7 @@ SRC_URI = "file://camera-still.py \
            file://camera-still.service \
            file://90-camera-still.rules"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "python3-core \
                   libcamera-gst \

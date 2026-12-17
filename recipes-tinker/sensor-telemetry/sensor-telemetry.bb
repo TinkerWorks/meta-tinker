@@ -27,8 +27,7 @@ SRC_URI = "file://netconsole-up \
            file://rtl8151-modeswitch.conf \
            file://41-rtl8151-modeswitch.rules"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 # usb-modeswitch(-data) brings an RTL8152 that
 # re-enumerates as its 0bda:8151 "driver CD" back to network mode.

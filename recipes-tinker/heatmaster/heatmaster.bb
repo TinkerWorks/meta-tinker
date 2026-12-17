@@ -10,7 +10,6 @@ SRC_URI = " git://github.com/TinkerWorks/HeatMaster.git;branch=master;protocol=h
 SRCREV = "${AUTOREV}"
 PV = "0.5+git${SRCPV}"
 
-S = "${WORKDIR}/git"
 
 SYSTEMD_SERVICE = " heatmaster.service "
 
@@ -21,7 +20,7 @@ inherit python_setuptools_build_meta
 do_install:append() {
     if ${@bb.utils.contains('DISTRO_FEATURES', 'systemd', 'true', 'false', d)}; then
         install -m 0755 -d ${D}${systemd_unitdir}/system ${D}${libdir}/tmpfiles.d
-        install -m 0644 ${WORKDIR}/heatmaster.service ${D}${systemd_unitdir}/system/
+        install -m 0644 ${UNPACKDIR}/heatmaster.service ${D}${systemd_unitdir}/system/
     fi
 }
 

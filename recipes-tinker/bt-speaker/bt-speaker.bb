@@ -18,8 +18,7 @@ SRC_URI = "file://bt-agent.service \
            file://bluealsa-aplay-mode.conf \
            file://30-snapcast-house.conf"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "bluez5 bluez-tools bluealsa bluealsa-aplay python3-core python3-json"
 

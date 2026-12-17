@@ -1,7 +1,7 @@
 BOOT_PART_SIZE_MB ?= "128"
 ROOTFS_PART_SIZE_MB ?= "1536"
 
-rootfsdir = "${WORKDIR}/root"
+rootfsdir = "${IMAGE_ROOTFS}"
 bootdir = "${IMAGE_ROOTFS}/boot"
 
 def check_size_limits(d):
@@ -17,22 +17,9 @@ def check_size_limits(d):
                 (p, actual_size, p.upper(), max_size))
 
 
-fakeroot python do_populate_mountpoints() {
-    import logging
-    import os
-    import shutil
-    import sys
-
-    from oe.path import copytree
-
-    basedir = d.getVar('IMAGE_ROOTFS')
-    rootfsdir = d.getVar('rootfsdir')
-
-    if os.path.lexists(rootfsdir):
-        shutil.rmtree(rootfsdir)
-
-    copytree(basedir, rootfsdir)
-
+# IMAGE_CMD:root builds from IMAGE_ROOTFS directly; this task only checks sizes
+# (it used to copy the rootfs to ${WORKDIR}/root, which nothing read).
+python do_populate_mountpoints() {
     check_size_limits(d)
 }
 

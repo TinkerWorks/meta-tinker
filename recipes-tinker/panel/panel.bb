@@ -16,10 +16,10 @@ SYSTEMD_AUTO_ENABLE = "enable"
 
 do_install() {
     install -d ${D}${bindir} ${D}${systemd_system_unitdir} ${D}${sysconfdir}/panel
-    install -m 755 ${WORKDIR}/sources-unpack/panel-session ${D}${bindir}/panel-session
-    install -m 755 ${WORKDIR}/sources-unpack/panel-browser ${D}${bindir}/panel-browser
-    install -m 755 ${WORKDIR}/sources-unpack/panel-agent ${D}${bindir}/panel-agent
-    install -m 644 ${WORKDIR}/sources-unpack/weston.ini ${D}${sysconfdir}/panel/weston.ini
-    install -m 644 ${WORKDIR}/sources-unpack/panel.service ${D}${systemd_system_unitdir}/panel.service
-    install -m 644 ${WORKDIR}/sources-unpack/panel-agent.service ${D}${systemd_system_unitdir}/panel-agent.service
+    install -m 755 ${UNPACKDIR}/panel-session ${D}${bindir}/panel-session
+    install -m 755 ${UNPACKDIR}/panel-browser ${D}${bindir}/panel-browser
+    install -m 755 ${UNPACKDIR}/panel-agent ${D}${bindir}/panel-agent
+    install -m 644 ${UNPACKDIR}/weston.ini ${D}${sysconfdir}/panel/weston.ini
+    install -m 644 ${UNPACKDIR}/panel.service ${D}${systemd_system_unitdir}/panel.service
+    install -m 644 ${UNPACKDIR}/panel-agent.service ${D}${systemd_system_unitdir}/panel-agent.service
 }

@@ -37,9 +37,9 @@ WKS_FILE = "sdimage-dual-homesensorhub.wks.in"
 IMAGE_FSTYPES:append = " boot root "
 
 rauc_fix_system_conf() {
-    cat ${IMAGE_ROOTFS}/etc/rauc/system.conf
-    sed -i -e 's/compatible=.*/compatible=${RAUC_BUNDLE_COMPATIBLE}/' ${IMAGE_ROOTFS}/etc/rauc/system.conf
-    cat ${IMAGE_ROOTFS}/etc/rauc/system.conf
+    cat ${IMAGE_ROOTFS}${nonarch_libdir}/rauc/system.conf
+    sed -i -e 's/compatible=.*/compatible=${RAUC_BUNDLE_COMPATIBLE}/' ${IMAGE_ROOTFS}${nonarch_libdir}/rauc/system.conf
+    cat ${IMAGE_ROOTFS}${nonarch_libdir}/rauc/system.conf
 }
 IMAGE_PREPROCESS_COMMAND:append = " rauc_fix_system_conf "
 

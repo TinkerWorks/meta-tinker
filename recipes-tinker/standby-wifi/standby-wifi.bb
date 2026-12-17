@@ -13,8 +13,7 @@ SRC_URI = "file://standby-wifi-setup \
            file://standby-wifi-supplicant.service \
            file://brcmfmac.conf"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 inherit systemd
 

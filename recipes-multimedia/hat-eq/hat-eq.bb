@@ -15,8 +15,7 @@ SRC_URI = "file://60-hat.conf \
            file://91-hat-wm8960.rules \
            file://hat-calibrate"
 
-S = "${WORKDIR}/sources"
-UNPACKDIR = "${S}"
+S = "${UNPACKDIR}"
 
 RDEPENDS:${PN} = "caps i2c-tools alsa-utils-alsactl alsa-utils-aplay python3-core python3-numpy python3-audio python3-json"
 
