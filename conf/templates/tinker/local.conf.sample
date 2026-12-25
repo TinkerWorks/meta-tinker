@@ -23,7 +23,7 @@ BB_DISKMON_DIRS ??= "\
 BB_NUMBER_THREADS ?= "6"
 PARALLEL_MAKE ?= "-j 6"
 PARALLEL_MAKE:pn-rust-llvm = "-j 4"
-PARALLEL_MAKE:pn-chromium-x11 = "-j 10"
+PARALLEL_MAKE:pn-chromium-ozone-wayland = "-j 24"
 BB_PRESSURE_MAX_MEMORY = "5000"
 
 CONF_VERSION = "2"
