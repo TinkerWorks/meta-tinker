@@ -1,6 +1,14 @@
 inherit extrausers
 
-EXTRA_USERS_PARAMS = " usermod -p '\$6\$12345\$ZdjGZGawRXJ/ooUhTdJZWGh5SyAuO/.Q2TQpYmmoFHncOMR4TdDd8jGQVtbhL4Jk10.UXTc2fvKW.LjY6CHdI/' root; "
+# Root has no password and logs in with SSH keys only. The keys live in
+# /home/root/.ssh on the home partition, so updates keep them. The drop-in is
+# read before sshd_config, so it wins over the debug image features.
+ROOTFS_POSTPROCESS_COMMAND:append = " tinker_ssh_keys_only"
+tinker_ssh_keys_only () {
+    mkdir -p ${IMAGE_ROOTFS}${sysconfdir}/ssh/sshd_config.d
+    printf 'PasswordAuthentication no\nPermitEmptyPasswords no\nPermitRootLogin prohibit-password\nKbdInteractiveAuthentication no\n' \
+        > ${IMAGE_ROOTFS}${sysconfdir}/ssh/sshd_config.d/10-keys-only.conf
+}
 
 IMAGE_INSTALL:append = " rauc "
 IMAGE_INSTALL:append = " rauc-grow-data-part "
